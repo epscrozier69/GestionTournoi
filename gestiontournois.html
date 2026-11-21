@@ -836,6 +836,7 @@ function defaultSeance(numero, activite){
     demiTerrain:false, // Badminton uniquement : double la capacité de terrains simultanés
     absents:[], // ids d'élèves exclus des poules/défis pour cette séance (quelle qu'en soit la raison)
     absentReasons:{}, // studentId -> 'absent' | 'materiel' | 'dispense' (motif affiché sur la pastille)
+    cdbSyncedFor:null, // date (aaaa-mm-jj) pour laquelle l'appel Carnet de bord a déjà été vérifié — voir autoSyncAppelCarnetDeBord
     teams:[], poules:[], matches:[],
     hasardWins:{}, // défis hasard : victoires de cette séance uniquement (id élève, ou id équipe en Volley)
     winsOverride:{}, // id (élève ou équipe) -> correction manuelle du nb de victoires de cette séance (erreur de saisie)
@@ -932,10 +933,15 @@ let STATE = {
   // sport ne change pas d'une classe à l'autre), modifiable depuis l'onglet
   // Paramètres du tournoi multijoueurs.
   reglesMultijoueurs: REGLES_MULTIJOUEURS_DEFAUT,
+  // Identifiants (saisis depuis l'onglet Général) pour aller lire l'appel
+  // déjà fait dans l'application "Carnet de bord" et éviter de le ressaisir
+  // ici — voir autoSyncAppelCarnetDeBord.
+  carnetDeBordConfig: { scriptUrl:'', key:'' },
 };
 function ensureActivityData(){
   if(STATE.listeElevesVisible === undefined) STATE.listeElevesVisible = true;
   if(STATE.reglesMultijoueurs === undefined) STATE.reglesMultijoueurs = REGLES_MULTIJOUEURS_DEFAUT;
+  if(!STATE.carnetDeBordConfig) STATE.carnetDeBordConfig = { scriptUrl:'', key:'' };
   Object.keys(ACTIVITIES).forEach(a=>{
     if(!STATE.activityData[a]) STATE.activityData[a] = defaultActivityData();
     if(!STATE.activityData[a].classes) STATE.activityData[a].classes = {};
@@ -991,6 +997,7 @@ function ensureActivityData(){
           if(s.evalTechActif === undefined) s.evalTechActif = (s.tournamentType === 'evaluationTechnique');
         }
         if(!s.absentReasons) s.absentReasons = {};
+        if(s.cdbSyncedFor === undefined) s.cdbSyncedFor = null;
         if(s.lastAction === undefined) s.lastAction = null;
         if(!s.niveaux) s.niveaux = {};
         if(!s.compositionEquipes) s.compositionEquipes = 'aleatoire';
@@ -4629,6 +4636,40 @@ function wireSauvegardeCard(){
   const btnVoirSauvegardesCloud = document.getElementById('btnVoirSauvegardesCloud');
   if(btnVoirSauvegardesCloud) btnVoirSauvegardesCloud.addEventListener('click', ouvrirModalSauvegardesCloud);
 }
+function renderCarnetDeBordCard(){
+  const cfg = STATE.carnetDeBordConfig || { scriptUrl:'', key:'' };
+  return `
+    <div class="card">
+      <h3>🔗 Lien avec Carnet de bord (appel)</h3>
+      <p class="hint">Renseignez ici l'URL du script et la clé secrète de l'application Carnet de bord (bouton "🔄 Synchronisation entre appareils" dans Carnet de bord) pour que l'appel déjà fait là-bas remplisse automatiquement la présence ici (absent/dispensé), sans jamais écraser un statut déjà saisi à la main dans GestionTournoi.</p>
+      <div class="field">
+        <label>URL du script Carnet de bord (se termine par /exec)</label>
+        <input id="cdbScriptUrl" value="${escapeHtml(cfg.scriptUrl)}" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;padding:6px;border:1px solid var(--border);border-radius:6px;">
+      </div>
+      <div class="field" style="margin-top:8px;">
+        <label>Clé secrète Carnet de bord</label>
+        <input id="cdbKey" value="${escapeHtml(cfg.key)}" style="width:100%;padding:6px;border:1px solid var(--border);border-radius:6px;">
+      </div>
+      <div style="margin-top:8px;display:flex;align-items:center;gap:10px;">
+        <button class="btn secondary small" id="btnEnregistrerCarnetDeBord">💾 Enregistrer</button>
+        <span class="hint" id="cdbTestResult" style="margin:0;"></span>
+      </div>
+    </div>`;
+}
+function wireCarnetDeBordCard(){
+  document.getElementById('btnEnregistrerCarnetDeBord').addEventListener('click', async ()=>{
+    const scriptUrl = document.getElementById('cdbScriptUrl').value.trim();
+    const key = document.getElementById('cdbKey').value.trim();
+    STATE.carnetDeBordConfig = { scriptUrl, key };
+    cdbStateCache = null;
+    saveState();
+    const resEl = document.getElementById('cdbTestResult');
+    if(!scriptUrl || !key){ resEl.textContent = ''; return; }
+    resEl.textContent = 'Test de connexion…';
+    const data = await fetchCarnetDeBordState();
+    resEl.textContent = data ? '✅ Connexion réussie.' : "❌ Connexion impossible — vérifiez l'URL et la clé.";
+  });
+}
 
 /* ---- Général ---- */
 function renderGeneral(){
@@ -4642,9 +4683,11 @@ function renderGeneral(){
         <div class="toolbar"><div></div>${loadBtn}</div>
         <div class="empty-state">Aucune liste chargée. Cliquez sur le bouton pour récupérer les élèves du collège, puis choisissez une classe dans chaque onglet d'activité.</div>
       </div>
-      ${renderSauvegardeCard()}`;
+      ${renderSauvegardeCard()}
+      ${renderCarnetDeBordCard()}`;
     document.getElementById('btnChargerListe').addEventListener('click', onChargerListe);
     wireSauvegardeCard();
+    wireCarnetDeBordCard();
     return;
   }
 
@@ -4654,9 +4697,11 @@ function renderGeneral(){
         <div class="toolbar"><div class="muted">${STATE.allStudents.length} élève(s) disponible(s) dans ${new Set(STATE.allStudents.map(s=>s.classe)).size} classe(s)</div>${loadBtn}</div>
         <div class="empty-state">Aucune classe encore choisie. Rendez-vous dans un onglet d'activité pour en sélectionner une.</div>
       </div>
-      ${renderSauvegardeCard()}`;
+      ${renderSauvegardeCard()}
+      ${renderCarnetDeBordCard()}`;
     document.getElementById('btnChargerListe').addEventListener('click', onChargerListe);
     wireSauvegardeCard();
+    wireCarnetDeBordCard();
     return;
   }
 
@@ -4680,7 +4725,8 @@ function renderGeneral(){
       </div>
       ${html}
     </div>
-    ${renderSauvegardeCard()}`;
+    ${renderSauvegardeCard()}
+    ${renderCarnetDeBordCard()}`;
   if(visible){
     wireTable(panel, 'general', columns, renderGeneral);
     document.getElementById('btnExportGeneral').addEventListener('click', exportGeneralExcel);
@@ -4692,6 +4738,7 @@ function renderGeneral(){
   });
   document.getElementById('btnChargerListe').addEventListener('click', onChargerListe);
   wireSauvegardeCard();
+  wireCarnetDeBordCard();
 }
 
 /* ---- Onglet d'activité ---- */
@@ -4916,6 +4963,11 @@ function renderActivityTab(activite){
       // evalTechActif) — simplement affichée directement, sans bouton
       // d'activation supplémentaire puisque le sous-onglet en tient lieu.
       const presenceHtml = renderPresenceCard(activite, students, seance);
+      // Tente de récupérer automatiquement l'appel déjà fait dans Carnet de
+      // bord pour cette classe/activité/date (voir autoSyncAppelCarnetDeBord) —
+      // ne fait rien si la liaison n'est pas configurée (onglet Général) ou
+      // déjà vérifiée pour cette date.
+      autoSyncAppelCarnetDeBord(activite, seance, cd.classe, students);
       const presents = students.filter(s=>!seance.absents.includes(s.id)).length;
       const aEvalTechIndependante = act.defisAllowed && act.evaluationTechniqueRecordAllowed;
       const evalTechHtml = aEvalTechIndependante ? renderEvaluationTechniqueRecordSection(activite) : '';
@@ -5020,6 +5072,8 @@ function renderActivityTab(activite){
   panel.querySelectorAll('[data-open-presence]').forEach(btn=>{
     btn.addEventListener('click', ()=>openPresenceModal(activite, btn.dataset.openPresence));
   });
+  const btnResyncCarnetDeBord = q('#btnResyncCarnetDeBord');
+  if(btnResyncCarnetDeBord) btnResyncCarnetDeBord.addEventListener('click', ()=>onResyncCarnetDeBord(activite));
   panel.querySelectorAll('[data-niveau-valeur]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const eleveId = btn.closest('[data-niveau-eleve]').dataset.niveauEleve;
@@ -5525,9 +5579,122 @@ function libelleAbsenceSeance(seance, studentId){
   const statut = seance.absentReasons && seance.absentReasons[studentId] && PRESENCE_STATUTS[seance.absentReasons[studentId]];
   return statut ? statut.label : '—';
 }
+
+// ------------------------------------------------- Lien avec Carnet de bord
+// Carnet de bord (autre application) fait déjà l'appel par activité/classe/
+// date, avec un détail plus fin (retard, dispense ponctuelle...) que la
+// présence de GestionTournoi. Pour éviter de le ressaisir ici, on va lire
+// directement l'état sauvegardé par Carnet de bord (son propre script
+// Google Apps Script, en lecture seule via STATE.carnetDeBordConfig) et on
+// pré-remplit les absences correspondantes — sans jamais écraser un statut
+// déjà saisi à la main dans GestionTournoi (voir appliquerPresenceCarnetDeBord).
+const CDB_PRESENCE_MAP = { ABS:'absent', DP:'dispense', DISP:'dispense', SLASH:'absent', EXCETA:'absent' };
+// 'P' (présent) et 'RETARD' ne donnent lieu à aucune exclusion ici.
+
+// Clé de comparaison nom+prénom insensible aux accents/casse/ordre des mots
+// (les 2 applis n'utilisent pas les mêmes id élève).
+function normalizeNomKey(str){
+  return String(str || '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+}
+
+let cdbStateCache = null; // {data, fetchedAt} — évite de retélécharger tout l'état de Carnet de bord à chaque rendu
+async function fetchCarnetDeBordState(){
+  const cfg = STATE.carnetDeBordConfig;
+  if(!cfg || !cfg.scriptUrl || !cfg.key) return null;
+  if(cdbStateCache && (Date.now() - cdbStateCache.fetchedAt) < 2*60*1000) return cdbStateCache.data;
+  let data = null;
+  try{
+    const res = await fetch(cfg.scriptUrl + '?key=' + encodeURIComponent(cfg.key));
+    if(res.ok){
+      const json = await res.json();
+      if(json && !json.error && json.tabs) data = json;
+    }
+  }catch(e){ /* hors ligne ou URL invalide : on réessaiera au prochain rendu */ }
+  cdbStateCache = { data, fetchedAt: Date.now() };
+  return data;
+}
+
+// Cherche, dans l'état de Carnet de bord, l'appel de cette classe/activité/
+// date, et renvoie {studentIdGestionTournoi: codePresenceCarnetDeBord} pour
+// les élèves retrouvés par appariement nom+prénom.
+function trouverPresenceCarnetDeBord(cdbState, classe, activite, dateStr, students){
+  const tab = Object.values(cdbState.tabs || {}).find(t => t.kind === 'classe' && slug(t.name) === slug(classe));
+  if(!tab) return null;
+  const act = tab.activities && tab.activities[activite];
+  if(!act) return null;
+  const appel = (act.appels || []).find(a => a.date === dateStr);
+  if(!appel) return null;
+  const idCdbParNom = {};
+  (tab.students || []).forEach(s => { idCdbParNom[normalizeNomKey(s.nom + ' ' + s.prenom)] = s.id; });
+  const resultat = {};
+  students.forEach(s => {
+    const idCdb = idCdbParNom[normalizeNomKey(s.nomPrenom)];
+    const rec = idCdb && appel.records[idCdb];
+    if(rec) resultat[s.id] = rec.presence;
+  });
+  return resultat;
+}
+
+// N'ajoute que des absences : ne touche jamais à un élève déjà marqué
+// absent/dispensé/matériel manquant à la main dans GestionTournoi.
+function appliquerPresenceCarnetDeBord(seance, presenceParEleve){
+  let modifie = false;
+  Object.keys(presenceParEleve).forEach(studentId => {
+    if(seance.absents.includes(studentId)) return;
+    const motif = CDB_PRESENCE_MAP[presenceParEleve[studentId]];
+    if(!motif) return;
+    seance.absents.push(studentId);
+    seance.absentReasons[studentId] = motif;
+    modifie = true;
+  });
+  return modifie;
+}
+
+const cdbSyncEnCours = new Set();
+// Déclenché automatiquement à l'affichage de la présence d'une séance (voir
+// renderActivityTab) : une seule tentative par séance et par date choisie
+// (seance.cdbSyncedFor), tant que la connexion à Carnet de bord n'a pas
+// réussi au moins une fois pour cette date — pas de bouton à cliquer.
+async function autoSyncAppelCarnetDeBord(activite, seance, classe, students){
+  if(!seance) return;
+  const cfg = STATE.carnetDeBordConfig;
+  if(!cfg || !cfg.scriptUrl || !cfg.key) return;
+  const dateStr = formatDateSeanceValeur(seance.dateCreation);
+  if(!dateStr || seance.cdbSyncedFor === dateStr || cdbSyncEnCours.has(seance)) return;
+  cdbSyncEnCours.add(seance);
+  try{
+    const cdbState = await fetchCarnetDeBordState();
+    if(!cdbState) return; // connexion indisponible : on retentera au prochain rendu
+    const presenceParEleve = trouverPresenceCarnetDeBord(cdbState, classe, activite, dateStr, students);
+    const modifie = presenceParEleve && appliquerPresenceCarnetDeBord(seance, presenceParEleve);
+    seance.cdbSyncedFor = dateStr;
+    saveState();
+    if(modifie) renderActivityTab(activite);
+  }finally{
+    cdbSyncEnCours.delete(seance);
+  }
+}
+// Force une nouvelle vérification (bouton "🔄 Carnet de bord" de la carte
+// Présence), par exemple si l'appel a été fait dans Carnet de bord après la
+// 1ère vérification automatique.
+function onResyncCarnetDeBord(activite){
+  const seance = currentSeance(activite);
+  if(!seance) return;
+  seance.cdbSyncedFor = null;
+  cdbStateCache = null;
+  renderActivityTab(activite);
+}
+
 function renderPresenceCard(activite, students, seance){
   const presents = students.filter(s=>!seance.absents.includes(s.id)).length;
   const reasons = seance.absentReasons || {};
+  const cfgCdb = STATE.carnetDeBordConfig;
+  const btnResyncCdb = (cfgCdb && cfgCdb.scriptUrl && cfgCdb.key)
+    ? `<button class="btn small ghost" id="btnResyncCarnetDeBord" title="Revérifier l'appel dans Carnet de bord pour cette date (sans écraser les statuts déjà saisis ici)">🔄 Carnet de bord</button>`
+    : '';
 
   // Ultimate et Volley : liste verticale avec, en plus du statut, un niveau
   // (1 = meilleur à 4 = moins bon) à cocher pour chaque élève, utilisé ensuite
@@ -5553,7 +5720,10 @@ function renderPresenceCard(activite, students, seance){
     }).join('');
     return `
       <div class="card">
-        <h3>🧍 Présence — Séance ${seance.numero} <span class="muted">(${presents}/${students.length} présents)</span></h3>
+        <div class="toolbar" style="margin-bottom:0;">
+          <h3 style="margin:0;">🧍 Présence — Séance ${seance.numero} <span class="muted">(${presents}/${students.length} présents)</span></h3>
+          ${btnResyncCdb}
+        </div>
         <p class="hint">Cliquez sur un élève pour choisir un statut détaillé (matériel manquant inclus), ou directement sur ABS/DISP à droite pour l'exclure du tournoi par poule et de l'évaluation technique de cette séance. À droite, cochez son niveau (1 = meilleur, 4 = moins bon) pour composer des équipes homogènes ou hétérogènes.</p>
         <div class="presence-list-vertical">${rows}</div>
       </div>`;
@@ -5561,7 +5731,10 @@ function renderPresenceCard(activite, students, seance){
 
   return `
     <div class="card">
-      <h3>🧍 Présence — Séance ${seance.numero} <span class="muted">(${presents}/${students.length} présents)</span></h3>
+      <div class="toolbar" style="margin-bottom:0;">
+        <h3 style="margin:0;">🧍 Présence — Séance ${seance.numero} <span class="muted">(${presents}/${students.length} présents)</span></h3>
+        ${btnResyncCdb}
+      </div>
       <p class="hint">Cliquez sur un élève pour choisir son statut (absent, matériel manquant, dispensé) et l'exclure des poules/défis de cette séance.</p>
       <div class="presence-list">
         ${students.map(s=>{

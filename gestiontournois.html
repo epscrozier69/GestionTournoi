@@ -836,7 +836,6 @@ function defaultSeance(numero, activite){
     demiTerrain:false, // Badminton uniquement : double la capacité de terrains simultanés
     absents:[], // ids d'élèves exclus des poules/défis pour cette séance (quelle qu'en soit la raison)
     absentReasons:{}, // studentId -> 'absent' | 'materiel' | 'dispense' (motif affiché sur la pastille)
-    cdbSyncedFor:null, // date (aaaa-mm-jj) pour laquelle l'appel Carnet de bord a déjà été vérifié — voir autoSyncAppelCarnetDeBord
     teams:[], poules:[], matches:[],
     hasardWins:{}, // défis hasard : victoires de cette séance uniquement (id élève, ou id équipe en Volley)
     winsOverride:{}, // id (élève ou équipe) -> correction manuelle du nb de victoires de cette séance (erreur de saisie)
@@ -997,7 +996,10 @@ function ensureActivityData(){
           if(s.evalTechActif === undefined) s.evalTechActif = (s.tournamentType === 'evaluationTechnique');
         }
         if(!s.absentReasons) s.absentReasons = {};
-        if(s.cdbSyncedFor === undefined) s.cdbSyncedFor = null;
+        // Nettoyage : champ bref ajouté puis retiré (voir cdbSyncedSeances
+        // plus bas, non persisté pour ne pas fausser la comparaison de
+        // conflit entre appareils).
+        delete s.cdbSyncedFor;
         if(s.lastAction === undefined) s.lastAction = null;
         if(!s.niveaux) s.niveaux = {};
         if(!s.compositionEquipes) s.compositionEquipes = 'aleatoire';
@@ -5600,6 +5602,14 @@ function normalizeNomKey(str){
     .split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
 }
 
+// Séances déjà vérifiées (et pour quelle date) durant cette session —
+// volontairement NON persisté (ni dans localStorage, ni envoyé au cloud) :
+// un simple repère en mémoire pour ne pas relancer la vérification à
+// chaque rendu. Le stocker dans la séance (donc dans la sauvegarde
+// synchronisée) ferait diverger cet appareil et un autre dès que l'un des
+// deux l'aurait vérifié et pas l'autre, et déclencherait à tort la fenêtre
+// "Deux versions différentes trouvées" sans que ça se voie dans son résumé.
+const cdbSyncedSeances = new WeakMap();
 let cdbStateCache = null; // {data, fetchedAt} — évite de retélécharger tout l'état de Carnet de bord à chaque rendu
 async function fetchCarnetDeBordState(){
   const cfg = STATE.carnetDeBordConfig;
@@ -5663,16 +5673,15 @@ async function autoSyncAppelCarnetDeBord(activite, seance, classe, students){
   const cfg = STATE.carnetDeBordConfig;
   if(!cfg || !cfg.scriptUrl || !cfg.key) return;
   const dateStr = formatDateSeanceValeur(seance.dateCreation);
-  if(!dateStr || seance.cdbSyncedFor === dateStr || cdbSyncEnCours.has(seance)) return;
+  if(!dateStr || cdbSyncedSeances.get(seance) === dateStr || cdbSyncEnCours.has(seance)) return;
   cdbSyncEnCours.add(seance);
   try{
     const cdbState = await fetchCarnetDeBordState();
     if(!cdbState) return; // connexion indisponible : on retentera au prochain rendu
     const presenceParEleve = trouverPresenceCarnetDeBord(cdbState, classe, activite, dateStr, students);
     const modifie = presenceParEleve && appliquerPresenceCarnetDeBord(seance, presenceParEleve);
-    seance.cdbSyncedFor = dateStr;
-    saveState();
-    if(modifie) renderActivityTab(activite);
+    cdbSyncedSeances.set(seance, dateStr);
+    if(modifie){ saveState(); renderActivityTab(activite); }
   }finally{
     cdbSyncEnCours.delete(seance);
   }
@@ -5683,7 +5692,7 @@ async function autoSyncAppelCarnetDeBord(activite, seance, classe, students){
 function onResyncCarnetDeBord(activite){
   const seance = currentSeance(activite);
   if(!seance) return;
-  seance.cdbSyncedFor = null;
+  cdbSyncedSeances.delete(seance);
   cdbStateCache = null;
   renderActivityTab(activite);
 }

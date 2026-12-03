@@ -730,7 +730,7 @@ if('serviceWorker' in navigator){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-3";
+const APP_BUILD = "03/12/2026-4";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -2577,6 +2577,30 @@ function participantLabel(activite, id){
   }
   const s = STATE.allStudents.find(s=>s.id===id);
   return s ? s.nomPrenom : id;
+}
+// Libellé d'effectif d'une poule pour l'affichage (ex. "8 joueurs +
+// 1 dispensé") : le simple nombre total de membres (poule.members.length)
+// inclut les absents/dispensés, ce qui donne l'impression trompeuse qu'ils
+// jouent alors qu'ils ne comptent dans aucun match.
+const LABELS_MOTIF_ABSENCE = { absent:'absent', materiel:'sans matériel', dispense:'dispensé' };
+function libelleEffectifPoule(seance, poule){
+  const motifsCount = {};
+  let actifs = 0;
+  poule.members.forEach(id=>{
+    if(seance.absents.includes(id)){
+      const motif = (seance.absentReasons||{})[id] || 'absent';
+      motifsCount[motif] = (motifsCount[motif]||0) + 1;
+    } else {
+      actifs++;
+    }
+  });
+  const parts = [`${actifs} joueur${actifs>1?'s':''}`];
+  Object.keys(motifsCount).forEach(motif=>{
+    const n = motifsCount[motif];
+    const label = LABELS_MOTIF_ABSENCE[motif] || motif;
+    parts.push(`${n} ${label}${n>1?'s':''}`);
+  });
+  return parts.join(' + ');
 }
 // Version raccourcie "Prénom Nom" (prénom en premier pour rester lisible sur
 // tablette, nom de famille réduit à son 1er segment avant un éventuel tiret,
@@ -5982,7 +6006,7 @@ function renderPoulesSection(activite){
           const absentsDeLaPoule = p.members.filter(id=>seance.absents.includes(id));
           return `
           <div class="poule-card">
-            <h4>${p.nom} (${p.members.length})</h4>
+            <h4>${p.nom} (${libelleEffectifPoule(seance, p)})</h4>
             <ul>
               ${standing.map((mid,rank)=>{
                 const pts = totals[mid]||0;
@@ -7629,7 +7653,7 @@ function renderMultijoueursSection(activite){
 
     return `
     <div class="poule-card">
-      <h4>${p.nom} (${p.members.length})</h4>
+      <h4>${p.nom} (${libelleEffectifPoule(seance, p)})</h4>
       ${membresHtml}
       ${nbExclusionsPoule ? `<p class="hint" style="margin-top:8px;">⚖️ Certains élèves ont joué un match de plus que les autres dans cette poule : leur moins bon résultat en trop ne compte pas dans le total ci-dessus (affiché barré dans « Matchs et résultats »), pour que tout le monde ait le même nombre de matchs comptés.</p>` : ''}
       <div style="margin-top:10px;">
@@ -7735,7 +7759,7 @@ function renderMultijoueursSection(activite){
         }).join('') : '<p class="hint" style="margin:6px 0 0;">Pas encore de matchs générés pour cette poule.</p>';
         return `
         <div class="poule-card">
-          <h4>${p.nom} (${p.members.length})</h4>
+          <h4>${p.nom} (${libelleEffectifPoule(seance, p)})</h4>
           ${matchesHtml}
         </div>`;
       }).join('') + `</div>`;

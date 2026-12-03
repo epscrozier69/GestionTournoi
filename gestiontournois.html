@@ -730,7 +730,7 @@ if('serviceWorker' in navigator){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-4";
+const APP_BUILD = "03/12/2026-5";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -3648,6 +3648,13 @@ function combinaisonsIndices(n, k){
 // réunie un tour donné) — un candidat qui créerait une 3e fois de suite est
 // écarté, sauf s'il n'existe vraiment aucune autre option ce tour-ci (repli
 // `meilleurSansContrainte`, pour ne jamais bloquer la génération).
+// Les 2 joueurs les mieux classés de la poule (indices 0 et 1 — l'ordre de
+// `membres`/`actifs` est celui du classement, voir genererMultijoueursMatches)
+// forment une équipe trop forte s'ils sont souvent réunis : leurs répétitions
+// comptent plus lourd dans le départage, pour que l'algorithme préfère
+// réutiliser une autre paire quand plusieurs choix se valent par ailleurs
+// (pas une interdiction totale, juste une évitée "autant que possible").
+const POIDS_REPETITION_PAIRE_FORTE = 5;
 function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
   const tailleMatch = 2 * k;
   const partnerCount = {};
@@ -3658,6 +3665,7 @@ function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
   const combosEquipeA = combinaisonsIndices(tailleMatch, k);
   const planning = [];
   const limiteTours = nbMatchsVoulu > 0 ? Math.min(nbMatchsVoulu, MULTIJOUEURS_MAX_TOURS) : MULTIJOUEURS_MAX_TOURS;
+  const paireForte = n >= 2 ? pairKey(0, 1) : null;
   let streakConsecutif = {};
   let tour = 0;
   while(tour < limiteTours){
@@ -3676,13 +3684,13 @@ function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
         for(let i=0; i<setA.length; i++) for(let j=i+1; j<setA.length; j++){
           const key = pairKey(setA[i],setA[j]);
           const c = partnerCount[key];
-          if(c === 0) nouvellesPaires++; else repetitions += c;
+          if(c === 0) nouvellesPaires++; else repetitions += c * (key===paireForte ? POIDS_REPETITION_PAIRE_FORTE : 1);
           if((streakConsecutif[key]||0) >= 2) violeContrainte = true;
         }
         for(let i=0; i<setB.length; i++) for(let j=i+1; j<setB.length; j++){
           const key = pairKey(setB[i],setB[j]);
           const c = partnerCount[key];
-          if(c === 0) nouvellesPaires++; else repetitions += c;
+          if(c === 0) nouvellesPaires++; else repetitions += c * (key===paireForte ? POIDS_REPETITION_PAIRE_FORTE : 1);
           if((streakConsecutif[key]||0) >= 2) violeContrainte = true;
         }
         const totalActif = actifs.reduce((s,idx)=>s+foisActif[idx], 0);

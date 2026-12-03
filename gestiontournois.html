@@ -730,7 +730,7 @@ if('serviceWorker' in navigator){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-6";
+const APP_BUILD = "03/12/2026-7";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -7884,26 +7884,32 @@ function construirePageOrganisationMultijoueurs(activite, cd, seance, poule){
       </tr>
     </table>`;
   }).join('');
-  // Toujours 1 seule colonne, quel que soit le nombre de matchs : une poule
-  // avec beaucoup de matchs déborde simplement sur une 2e page imprimée (le
-  // navigateur la découpe tout seul), plutôt que de passer à 2 colonnes —
-  // cette mise en page à 2 colonnes provoquait des chevauchements de texte
-  // à l'impression. Toutes les pages gardent ainsi exactement la même
-  // organisation, quelle que soit la poule.
-  const colonnes = 1;
+  // Nombre de colonnes de blocs-matchs : plus il y a de matchs, plus on en
+  // met côte à côte, pour limiter la hauteur totale (et donc la réduction
+  // nécessaire pour tenir sur 1 seule page, voir le script de mise à
+  // l'échelle en bas de fichier). La grille CSS (pas "columns:") évite les
+  // chevauchements de texte que donnait l'ancienne mise en page à colonnes
+  // avec des tableaux à rowspan.
+  const colonnes = matchesPoule.length > 10 ? 3 : (matchesPoule.length > 4 ? 2 : 1);
   const dateLabel = formatDateSeance(seance.dateCreation);
   const texteSpecifiquePoule = ((seance.multijoueursReglesParPoule||{})[poule.id] || '').trim();
-  const texteRegles = (STATE.reglesMultijoueurs || REGLES_MULTIJOUEURS_DEFAUT) + (texteSpecifiquePoule ? '\n\n' + texteSpecifiquePoule : '');
+  // Le texte propre à CETTE poule est affiché à part, en gras et plus grand,
+  // pour qu'il saute aux yeux de l'observateur plutôt que de se fondre dans
+  // le texte commun (toutes poules/classes confondues) juste au-dessus.
+  const texteSpecifiqueHtml = texteSpecifiquePoule
+    ? `<div class="orga-regles-specifique">${escapeHtml(texteSpecifiquePoule).replace(/\n/g,'<br>')}</div>`
+    : '';
 
   return `
-    <div class="feuille-page">
+    <div class="feuille-page"><div class="feuille-contenu">
       <div class="orga-entete">
         <h1>🏐 ${activite} — Multijoueurs — ${poule.nom}</h1>
         <span>Séance ${seance.numero}${dateLabel ? ' — ' + dateLabel : ''} — ${cd.classe}</span>
       </div>
       <div class="orga-regles-band">
         <h3>Règles :</h3>
-        <div class="orga-regles-texte">${escapeHtml(texteRegles).replace(/\n/g,'<br>')}</div>
+        <div class="orga-regles-texte">${escapeHtml(STATE.reglesMultijoueurs || REGLES_MULTIJOUEURS_DEFAUT).replace(/\n/g,'<br>')}</div>
+        ${texteSpecifiqueHtml}
       </div>
       <table class="orga-grille">
         <thead><tr>
@@ -7913,7 +7919,7 @@ function construirePageOrganisationMultijoueurs(activite, cd, seance, poule){
       </table>
       <p class="orga-bareme"><b>Victoire = 4 points</b> &nbsp;&nbsp; <b>Nul = 2 points</b> &nbsp;&nbsp; <b>Défaite = 1 point</b> &nbsp;&nbsp; <b>Abandon = 0 point</b></p>
       <div class="orga-matchs-blocs" style="--cols:${colonnes};">${blocsMatchs}</div>
-    </div>`;
+    </div></div>`;
 }
 // Fiche d'organisation des matchs (PDF, dans le style de la fiche papier
 // fournie par l'utilisatrice), pour TOUTES les poules de la séance en une
@@ -7938,10 +7944,13 @@ function imprimerOrganisationMultijoueursSeance(activite){
          l'impression. */
       @page{ size: landscape; margin: 8mm; }
       body{font-family:Arial, Helvetica, sans-serif;color:#111;margin:0;height:100%;}
-      /* La page occupe toute la hauteur disponible (voir demande : "page A4
-         entièrement utilisée, lignes plus hautes, lisible pour
-         l'observateur") plutôt qu'un contenu minimaliste groupé en haut. */
-      .feuille-page{page-break-after:always;padding:6px;min-height:190mm;display:flex;flex-direction:column;}
+      /* Une poule = toujours exactement 1 page, quel que soit son nombre de
+         matchs (variable selon la taille de la poule/le format) : hauteur
+         fixe + overflow:hidden, et tout le contenu ("feuille-contenu") est
+         réduit (transform:scale, voir le script en bas de page) pour tenir
+         dedans s'il dépasse — jamais agrandi s'il tient déjà. */
+      .feuille-page{page-break-after:always;padding:6px;height:190mm;overflow:hidden;position:relative;}
+      .feuille-contenu{transform-origin:top left;}
       .orga-entete{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px solid #111;padding-bottom:6px;margin-bottom:12px;}
       .orga-entete h1{font-size:1.5rem;margin:0;}
       .orga-entete span{font-size:1.05rem;}
@@ -7977,7 +7986,24 @@ function imprimerOrganisationMultijoueursSeance(activite){
     </head><body>${pages.join('')}</body></html>`);
   w.document.close();
   w.focus();
-  setTimeout(()=>{ w.print(); }, 300);
+  // Réduit (jamais n'agrandit) le contenu de chaque page pour qu'il tienne
+  // dans la hauteur fixe de .feuille-page (1 poule = 1 page, quel que soit
+  // son nombre de matchs) : mesure la hauteur naturelle du contenu une fois
+  // mis en page, puis lui applique un transform:scale proportionnel si elle
+  // dépasse la hauteur disponible (une petite marge de 3% évite un
+  // débordement de justesse dû aux arrondis).
+  setTimeout(()=>{
+    w.document.querySelectorAll('.feuille-page').forEach(page=>{
+      const contenu = page.querySelector('.feuille-contenu');
+      if(!contenu) return;
+      const ratio = Math.min(1, (page.clientHeight / contenu.scrollHeight) * 0.97);
+      if(ratio < 1){
+        contenu.style.width = (100/ratio) + '%';
+        contenu.style.transform = `scale(${ratio})`;
+      }
+    });
+    w.print();
+  }, 300);
 }
 // Export Excel des matchs multijoueurs (Volley), toutes poules confondues —
 // un match par ligne, dans l'ordre d'affichage à l'écran (voir

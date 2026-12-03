@@ -730,7 +730,7 @@ if('serviceWorker' in navigator){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-2";
+const APP_BUILD = "03/12/2026-3";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -3619,6 +3619,11 @@ function combinaisonsIndices(n, k){
 // complète — tant pis, certaines paires ne se rencontreront pas — ou
 // supérieur, auquel cas les matchs excédentaires répètent les paires les
 // moins souvent rejouées, pour rester équitable).
+// Contrainte : 2 joueurs ne peuvent jamais être partenaires 3 matchs de
+// suite (`streakConsecutif`, remis à 0 pour une paire dès qu'elle n'est pas
+// réunie un tour donné) — un candidat qui créerait une 3e fois de suite est
+// écarté, sauf s'il n'existe vraiment aucune autre option ce tour-ci (repli
+// `meilleurSansContrainte`, pour ne jamais bloquer la génération).
 function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
   const tailleMatch = 2 * k;
   const partnerCount = {};
@@ -3629,11 +3634,12 @@ function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
   const combosEquipeA = combinaisonsIndices(tailleMatch, k);
   const planning = [];
   const limiteTours = nbMatchsVoulu > 0 ? Math.min(nbMatchsVoulu, MULTIJOUEURS_MAX_TOURS) : MULTIJOUEURS_MAX_TOURS;
+  let streakConsecutif = {};
   let tour = 0;
   while(tour < limiteTours){
     if(!nbMatchsVoulu && pairesRestantes === 0) break; // Auto : couverture complète atteinte
     tour++;
-    let meilleur = null;
+    let meilleur = null, meilleurSansContrainte = null;
     for(const actifs of sousEnsemblesActifs){
       for(const idxA of combosEquipeA){
         // Évite de compter 2 fois une même répartition en équipes (A/B
@@ -3642,26 +3648,37 @@ function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
         if(!idxA.includes(0)) continue;
         const setA = idxA.map(i=>actifs[i]);
         const setB = actifs.filter((_,i)=>!idxA.includes(i));
-        let nouvellesPaires = 0, repetitions = 0;
+        let nouvellesPaires = 0, repetitions = 0, violeContrainte = false;
         for(let i=0; i<setA.length; i++) for(let j=i+1; j<setA.length; j++){
-          const c = partnerCount[pairKey(setA[i],setA[j])];
+          const key = pairKey(setA[i],setA[j]);
+          const c = partnerCount[key];
           if(c === 0) nouvellesPaires++; else repetitions += c;
+          if((streakConsecutif[key]||0) >= 2) violeContrainte = true;
         }
         for(let i=0; i<setB.length; i++) for(let j=i+1; j<setB.length; j++){
-          const c = partnerCount[pairKey(setB[i],setB[j])];
+          const key = pairKey(setB[i],setB[j]);
+          const c = partnerCount[key];
           if(c === 0) nouvellesPaires++; else repetitions += c;
+          if((streakConsecutif[key]||0) >= 2) violeContrainte = true;
         }
         const totalActif = actifs.reduce((s,idx)=>s+foisActif[idx], 0);
+        const candidat = { setA, setB, actifs, nouvellesPaires, repetitions, totalActif };
+        if(!meilleurSansContrainte || nouvellesPaires > meilleurSansContrainte.nouvellesPaires
+          || (nouvellesPaires === meilleurSansContrainte.nouvellesPaires && repetitions < meilleurSansContrainte.repetitions)
+          || (nouvellesPaires === meilleurSansContrainte.nouvellesPaires && repetitions === meilleurSansContrainte.repetitions && totalActif < meilleurSansContrainte.totalActif)){
+          meilleurSansContrainte = candidat;
+        }
+        if(violeContrainte) continue;
         if(!meilleur || nouvellesPaires > meilleur.nouvellesPaires
           || (nouvellesPaires === meilleur.nouvellesPaires && repetitions < meilleur.repetitions)
           || (nouvellesPaires === meilleur.nouvellesPaires && repetitions === meilleur.repetitions && totalActif < meilleur.totalActif)){
-          meilleur = { setA, setB, actifs, nouvellesPaires, repetitions, totalActif };
+          meilleur = candidat;
         }
       }
     }
-    if(!meilleur) break; // garde-fou : aucune combinaison possible (ne devrait pas arriver)
-    if(!nbMatchsVoulu && meilleur.nouvellesPaires === 0) break; // Auto : plus aucune paire à couvrir
-    const { setA, setB, actifs } = meilleur;
+    const choisi = meilleur || meilleurSansContrainte;
+    if(!choisi) break; // garde-fou : aucune combinaison possible (ne devrait pas arriver)
+    const { setA, setB, actifs } = choisi;
     [setA, setB].forEach(equipe=>{
       for(let i=0; i<equipe.length; i++) for(let j=i+1; j<equipe.length; j++){
         const key = pairKey(equipe[i], equipe[j]);
@@ -3670,6 +3687,16 @@ function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
       }
     });
     actifs.forEach(idx=>{ foisActif[idx]++; });
+    // Prolonge la série des paires réunies ce tour-ci, remet les autres à 0
+    // (en ne les reportant pas dans ce nouvel objet).
+    const nouveauStreak = {};
+    [setA, setB].forEach(equipe=>{
+      for(let i=0; i<equipe.length; i++) for(let j=i+1; j<equipe.length; j++){
+        const key = pairKey(equipe[i], equipe[j]);
+        nouveauStreak[key] = (streakConsecutif[key]||0) + 1;
+      }
+    });
+    streakConsecutif = nouveauStreak;
     const referees = [];
     for(let i=0; i<n; i++) if(!actifs.includes(i)) referees.push(i);
     planning.push({ teamA: setA, teamB: setB, referees });
@@ -7756,8 +7783,12 @@ function renderMultijoueursSection(activite){
 // instables entre la grille et les libellés "1+2" des blocs de match) — même
 // ordre que celui utilisé par genererMultijoueursMatches pour former les
 // équipes, donc cohérent d'un bout à l'autre de la fiche.
-function legendeNumerosMultijoueurs(activite, poule){
-  return poule.members.map((id,i)=>({ id, numero:i+1, nom:participantLabel(activite, id) }));
+// N'inclut que les élèves présents (filtre les absents/dispensés de la
+// poule, voir seance.absents) : un élève dispensé ne joue, n'arbitre et ne
+// compte dans aucun match, sa ligne sur la fiche imprimée n'aurait donc
+// jamais rien dedans — déroutant ("pourquoi est-il dans la poule ?").
+function legendeNumerosMultijoueurs(activite, seance, poule){
+  return poule.members.filter(id=>!seance.absents.includes(id)).map((id,i)=>({ id, numero:i+1, nom:participantLabel(activite, id) }));
 }
 // Construit la page "organisation des matchs" d'UNE poule (grille
 // joueur×match avec arbitrages + règles + barème + un bloc par match avec
@@ -7768,7 +7799,7 @@ const MULTIJOUEURS_SCORE_MAX_FICHE = 21;
 function construirePageOrganisationMultijoueurs(activite, cd, seance, poule){
   const matchesPoule = seance.multijoueursMatches.filter(m=>m.pouleId===poule.id);
   if(!matchesPoule.length) return '';
-  const legende = legendeNumerosMultijoueurs(activite, poule);
+  const legende = legendeNumerosMultijoueurs(activite, seance, poule);
   const numeroParId = {};
   legende.forEach(l=>{ numeroParId[l.id] = l.numero; });
 

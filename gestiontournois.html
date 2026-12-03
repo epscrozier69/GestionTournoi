@@ -152,6 +152,13 @@
   }
   .seance-tab-date-input:hover{opacity:1;}
   .seance-tab-item.active .seance-tab-date-input::-webkit-calendar-picker-indicator{filter:invert(1);}
+  /* Les autres séances (pas celle affichée) sont repliées dans ce menu
+     déroulant au lieu d'un pill chacune, pour que seule la séance en cours
+     occupe de la place dans la barre. */
+  .seance-tab-select{
+    border:none;background:#f1f5f9;color:var(--muted);padding:10px 14px;border-radius:999px;
+    font-weight:700;font-size:.95rem;cursor:pointer;font-family:inherit;
+  }
   /* Sous-onglets Présence / Type de tournoi : un seul bloc affiché à la fois
      pour alléger la présentation (avant : deux cartes toujours empilées).
      Teinte orange volontairement très différente du violet (niveau séance,
@@ -621,7 +628,7 @@
 <header>
   <div>
     <h1>EPS Gestion des tournois</h1>
-    <div class="sub">Poules, défis et calendriers de matchs par activité</div>
+    <div class="sub">Poules, défis et calendriers de matchs par activité &middot; <span id="appBuild" style="opacity:.75"></span></div>
   </div>
   <div class="sync-zone">
     <button class="btn-force-sync" id="btnForcerSync" title="Enregistrer immédiatement en ligne, sans attendre">💾 Enregistrer maintenant</button>
@@ -720,6 +727,10 @@ if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
   });
 }
+
+// Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
+// À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
+const APP_BUILD = "03/12/2026-1";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -886,6 +897,7 @@ function defaultSeance(numero, activite){
     // poule classique.
     multijoueursTaillePoule:6, // joueurs par poule, réglable
     multijoueursTailleEquipe:2, // format : 2c2, 3c3 ou 4c4
+    multijoueursNbMatchs:0, // 0 = Auto (jusqu'à ce que tous les joueurs de la poule se soient rencontrés), sinon un nombre choisi directement
     multijoueursPoules:[], // [{id, nom, members:[studentId,...]}]
     multijoueursMatches:[], // [{id, pouleId, tour, equipeA:[ids], equipeB:[ids], referees:[ids], scoreA, scoreB, pointsA, pointsB, winner:'A'|'B'|null, abandon:'A'|'B'|null, reporte?:boolean}]
     multijoueursModeMatch:'points', // 'points' (match au score) ou 'temps' (match chronométré, affiche un chrono)
@@ -984,6 +996,7 @@ function ensureActivityData(){
         if(!s.rotationTerrains) s.rotationTerrains = ACTIVITIES[a].defaultTerrains || ACTIVITIES[a].defisTerrainMin || ACTIVITIES[a].pouleTerrainMin;
         if(!s.multijoueursTaillePoule) s.multijoueursTaillePoule = 6;
         if(!s.multijoueursTailleEquipe) s.multijoueursTailleEquipe = 2;
+        if(s.multijoueursNbMatchs === undefined) s.multijoueursNbMatchs = 0;
         if(!s.multijoueursPoules) s.multijoueursPoules = [];
         if(!s.multijoueursMatches) s.multijoueursMatches = [];
         if(!s.multijoueursModeMatch) s.multijoueursModeMatch = 'points';
@@ -3592,9 +3605,18 @@ function combinaisonsIndices(n, k){
 // À chaque tour, on essaie TOUTES les façons de choisir 2k joueurs actifs
 // parmi n et de les répartir en 2 équipes de k, et on garde celle qui
 // couvre le plus de nouvelles paires de partenaires (le reste arbitre) ;
-// en cas d'égalité, on départage par le temps de jeu le plus faible puis
-// par ordre d'index — des critères fixes, donc un résultat reproductible.
-function calculerPlanningMultijoueurs(n, k){
+// en cas d'égalité, on départage par le nombre de répétitions déjà subies
+// par les paires de l'équipe (pour répartir équitablement les répétitions
+// quand on dépasse la couverture complète, voir nbMatchsVoulu ci-dessous),
+// puis par le temps de jeu le plus faible, puis par ordre d'index — des
+// critères fixes, donc un résultat reproductible.
+// nbMatchsVoulu : 0 = Auto (s'arrête dès que tous les joueurs de la poule
+// ont joué ensemble au moins une fois) ; sinon un nombre de matchs choisi
+// directement par l'utilisatrice (peut être inférieur à la couverture
+// complète — tant pis, certaines paires ne se rencontreront pas — ou
+// supérieur, auquel cas les matchs excédentaires répètent les paires les
+// moins souvent rejouées, pour rester équitable).
+function calculerPlanningMultijoueurs(n, k, nbMatchsVoulu){
   const tailleMatch = 2 * k;
   const partnerCount = {};
   let pairesRestantes = 0;
@@ -3603,8 +3625,10 @@ function calculerPlanningMultijoueurs(n, k){
   const sousEnsemblesActifs = combinaisonsIndices(n, tailleMatch);
   const combosEquipeA = combinaisonsIndices(tailleMatch, k);
   const planning = [];
+  const limiteTours = nbMatchsVoulu > 0 ? Math.min(nbMatchsVoulu, MULTIJOUEURS_MAX_TOURS) : MULTIJOUEURS_MAX_TOURS;
   let tour = 0;
-  while(pairesRestantes > 0 && tour < MULTIJOUEURS_MAX_TOURS){
+  while(tour < limiteTours){
+    if(!nbMatchsVoulu && pairesRestantes === 0) break; // Auto : couverture complète atteinte
     tour++;
     let meilleur = null;
     for(const actifs of sousEnsemblesActifs){
@@ -3615,16 +3639,25 @@ function calculerPlanningMultijoueurs(n, k){
         if(!idxA.includes(0)) continue;
         const setA = idxA.map(i=>actifs[i]);
         const setB = actifs.filter((_,i)=>!idxA.includes(i));
-        let score = 0;
-        for(let i=0; i<setA.length; i++) for(let j=i+1; j<setA.length; j++) if(partnerCount[pairKey(setA[i],setA[j])] === 0) score++;
-        for(let i=0; i<setB.length; i++) for(let j=i+1; j<setB.length; j++) if(partnerCount[pairKey(setB[i],setB[j])] === 0) score++;
+        let nouvellesPaires = 0, repetitions = 0;
+        for(let i=0; i<setA.length; i++) for(let j=i+1; j<setA.length; j++){
+          const c = partnerCount[pairKey(setA[i],setA[j])];
+          if(c === 0) nouvellesPaires++; else repetitions += c;
+        }
+        for(let i=0; i<setB.length; i++) for(let j=i+1; j<setB.length; j++){
+          const c = partnerCount[pairKey(setB[i],setB[j])];
+          if(c === 0) nouvellesPaires++; else repetitions += c;
+        }
         const totalActif = actifs.reduce((s,idx)=>s+foisActif[idx], 0);
-        if(!meilleur || score > meilleur.score || (score === meilleur.score && totalActif < meilleur.totalActif)){
-          meilleur = { setA, setB, actifs, score, totalActif };
+        if(!meilleur || nouvellesPaires > meilleur.nouvellesPaires
+          || (nouvellesPaires === meilleur.nouvellesPaires && repetitions < meilleur.repetitions)
+          || (nouvellesPaires === meilleur.nouvellesPaires && repetitions === meilleur.repetitions && totalActif < meilleur.totalActif)){
+          meilleur = { setA, setB, actifs, nouvellesPaires, repetitions, totalActif };
         }
       }
     }
-    if(!meilleur || meilleur.score === 0) break; // garde-fou : plus aucune paire à couvrir
+    if(!meilleur) break; // garde-fou : aucune combinaison possible (ne devrait pas arriver)
+    if(!nbMatchsVoulu && meilleur.nouvellesPaires === 0) break; // Auto : plus aucune paire à couvrir
     const { setA, setB, actifs } = meilleur;
     [setA, setB].forEach(equipe=>{
       for(let i=0; i<equipe.length; i++) for(let j=i+1; j<equipe.length; j++){
@@ -3644,14 +3677,37 @@ function genererMultijoueursMatches(activite, pouleId){
   const seance = currentSeance(activite);
   const poule = seance.multijoueursPoules.find(p=>p.id===pouleId);
   if(!poule) return;
-  const k = seance.multijoueursTailleEquipe || 2;
-  const tailleMatch = 2*k;
   const membres = poule.members.filter(id=>!seance.absents.includes(id));
-  if(membres.length < tailleMatch){
-    alert(`Il faut au moins ${tailleMatch} joueurs disponibles dans cette poule pour un format ${k}c${k}.`);
+  const kSouhaite = seance.multijoueursTailleEquipe || 2;
+  // Formats compatibles avec l'effectif réellement présent dans CETTE poule
+  // (une poule plus petite — ex. absences — peut ne pas supporter le format
+  // réglé pour la séance) : on propose les formats qui tiennent, du plus
+  // proche du format souhaité au plus petit.
+  const formatsPossibles = [4,3,2].filter(kk=>2*kk <= membres.length);
+  if(!formatsPossibles.length){
+    alert(`Il faut au moins 4 joueurs disponibles dans cette poule (minimum pour un format 2c2) ; cette poule n'en a que ${membres.length}.`);
     return;
   }
-  const planning = calculerPlanningMultijoueurs(membres.length, k);
+  let k = kSouhaite;
+  if(!formatsPossibles.includes(k)){
+    // Le format réglé pour la séance ne tient pas dans cette poule : on
+    // demande quel format utiliser ICI plutôt que de choisir à sa place —
+    // cela ne change que les matchs de cette poule, pas le réglage global.
+    const propose = formatsPossibles[0];
+    const reponse = prompt(
+      `Cette poule n'a que ${membres.length} joueur(s) disponible(s) : le format ${k}c${k} en demande ${2*k}.\n`+
+      `Quel format utiliser pour cette poule à la place ? (${formatsPossibles.join(' ou ')})`,
+      String(propose)
+    );
+    if(reponse === null) return; // annulé : on ne génère rien
+    const choix = parseInt(reponse, 10);
+    if(!formatsPossibles.includes(choix)){
+      alert(`Format invalide : choisissez parmi ${formatsPossibles.join(', ')}.`);
+      return;
+    }
+    k = choix;
+  }
+  const planning = calculerPlanningMultijoueurs(membres.length, k, seance.multijoueursNbMatchs || 0);
   const matches = planning.map((round, i)=>({
     id:'multi'+poule.id+'-'+(i+1), pouleId, tour:i+1,
     equipeA: round.teamA.map(idx=>membres[idx]),
@@ -4273,6 +4329,7 @@ function reporterMultijoueursSeancePrecedente(activite){
   if(!nonTermine) return false;
   seance.multijoueursTaillePoule = precedente.multijoueursTaillePoule;
   seance.multijoueursTailleEquipe = precedente.multijoueursTailleEquipe;
+  seance.multijoueursNbMatchs = precedente.multijoueursNbMatchs;
   seance.multijoueursPoules = precedente.multijoueursPoules.map(p=>Object.assign({}, p, { members: p.members.slice() }));
   seance.multijoueursMatches = precedente.multijoueursMatches.map(m=>Object.assign({}, m, {
     equipeA: m.equipeA.slice(), equipeB: m.equipeB.slice(), referees: m.referees.slice(),
@@ -4544,6 +4601,26 @@ function nombreRencontresHtml(groupId, label, current){
   return `
     <div class="field-row-cb">
       <label>${label}</label>
+      <div class="cb-group" id="${groupId}">
+        ${opts.map(o=>`
+          <label class="cb-opt ${current===o.v?'checked':''}">
+            <input type="checkbox" data-cb-value="${o.v}" ${current===o.v?'checked':''}>
+            <span class="code">${o.label}</span>
+          </label>`).join('')}
+      </div>
+    </div>`;
+}
+// Nombre de matchs générés par poule pour le tournoi multijoueurs : 0 =
+// "Auto" (jusqu'à ce que tous les joueurs de la poule aient joué ensemble
+// au moins une fois), sinon un nombre choisi directement (peut être
+// inférieur — toutes les paires ne se rencontreront pas — ou supérieur —
+// les matchs en trop répètent les paires les moins souvent rejouées).
+function nombreMatchsMultijoueursHtml(groupId, current){
+  const opts = [{v:0, label:'Auto'}];
+  for(let v=1; v<=15; v++) opts.push({v, label:String(v)});
+  return `
+    <div class="field-row-cb">
+      <label>Nombre de matchs par poule (Auto = jusqu'à ce que tous les joueurs se soient rencontrés)</label>
       <div class="cb-group" id="${groupId}">
         ${opts.map(o=>`
           <label class="cb-opt ${current===o.v?'checked':''}">
@@ -4829,11 +4906,23 @@ function renderActivityTab(activite){
         <div class="toolbar" style="margin-bottom:0;">
           <div class="seance-tabs">
             ${cd.seances.length
-              ? cd.seances.map((s,i)=>`
-                <div class="seance-tab-item ${i===cd.currentSeanceIndex?'active':''} ${i===cd.currentSeanceIndex&&cd.seanceMasquee?'masquee':''}">
-                  <button data-seance-index="${i}">${i===cd.currentSeanceIndex&&cd.seanceMasquee?'👁️‍🗨️ ':''}Séance ${s.numero}</button>
+              ? (() => {
+                  const i = cd.currentSeanceIndex;
+                  const s = cd.seances[i];
+                  const pillCourant = `
+                <div class="seance-tab-item active ${cd.seanceMasquee?'masquee':''}">
+                  <button data-seance-index="${i}">${cd.seanceMasquee?'👁️‍🗨️ ':''}Séance ${s.numero}</button>
                   <input type="date" class="seance-tab-date-input" data-seance-date-input="${i}" value="${formatDateSeanceValeur(s.dateCreation)}">
-                </div>`).join('')
+                </div>`;
+                  const autres = cd.seances.map((s2,j)=>j).filter(j=>j!==i);
+                  const selectAutres = autres.length
+                    ? `<select class="seance-tab-select" data-seance-select>
+                        <option value="">↕️ Autres séances (${autres.length})</option>
+                        ${autres.map(j=>`<option value="${j}">Séance ${cd.seances[j].numero} — ${formatDateSeance(cd.seances[j].dateCreation)}</option>`).join('')}
+                      </select>`
+                    : '';
+                  return pillCourant + selectAutres;
+                })()
               : '<span class="muted">Aucune séance pour l\'instant</span>'}
           </div>
           <div style="display:flex;gap:6px;">
@@ -5059,6 +5148,11 @@ function renderActivityTab(activite){
   if(btnEffacerResultats) btnEffacerResultats.addEventListener('click', ()=>clearSeanceResults(activite));
   panel.querySelectorAll('[data-seance-index]').forEach(btn=>{
     btn.addEventListener('click', ()=>switchSeance(activite, parseInt(btn.dataset.seanceIndex, 10)));
+  });
+  const selectAutresSeances = panel.querySelector('[data-seance-select]');
+  if(selectAutresSeances) selectAutresSeances.addEventListener('change', ()=>{
+    if(selectAutresSeances.value === '') return;
+    switchSeance(activite, parseInt(selectAutresSeances.value, 10));
   });
   panel.querySelectorAll('[data-seance-date-input]').forEach(input=>{
     input.addEventListener('click', (e)=>{
@@ -5519,6 +5613,10 @@ function renderActivityTab(activite){
   });
   wireCheckboxRange(panel, 'multijoueursTaillePouleCbGroup', (v)=>{
     currentSeance(activite).multijoueursTaillePoule = v;
+    saveState();
+  });
+  wireCheckboxRange(panel, 'multijoueursNbMatchsCbGroup', (v)=>{
+    currentSeance(activite).multijoueursNbMatchs = v;
     saveState();
   });
   panel.querySelectorAll('[data-move-participant-multi]').forEach(sel=>{
@@ -7429,17 +7527,19 @@ function renderMultijoueursSection(activite){
   const seance = currentSeance(activite);
   const taillePoule = clamp(seance.multijoueursTaillePoule || 6, 4, 12);
   const tailleEquipe = seance.multijoueursTailleEquipe || 2;
+  const nbMatchs = seance.multijoueursNbMatchs || 0;
 
   let params = `
     <div class="card">
       <h3>⚙️ Configuration du tournoi multijoueurs</h3>
-      <p class="hint">À l'intérieur de chaque poule, les élèves jouent des matchs à ${tailleEquipe} contre ${tailleEquipe} en changeant de partenaire à chaque match, jusqu'à avoir joué avec tous les autres joueurs de la poule. Les joueurs qui ne jouent pas un match arbitrent.</p>
+      <p class="hint">À l'intérieur de chaque poule, les élèves jouent des matchs à ${tailleEquipe} contre ${tailleEquipe} en changeant de partenaire à chaque match, jusqu'à avoir joué avec tous les autres joueurs de la poule (ou le nombre de matchs choisi ci-dessous). Les joueurs qui ne jouent pas un match arbitrent.</p>
       ${checkboxRangeHtml('multijoueursTaillePouleCbGroup', 'Joueurs par poule', 4, 12, taillePoule)}
       <div class="config-grid" style="margin:10px 0;">
         <button class="btn ${tailleEquipe===2?'':'ghost'}" data-taille-equipe-multi="2">2 contre 2</button>
         <button class="btn ${tailleEquipe===3?'':'ghost'}" data-taille-equipe-multi="3">3 contre 3</button>
         <button class="btn ${tailleEquipe===4?'':'ghost'}" data-taille-equipe-multi="4">4 contre 4</button>
       </div>
+      ${nombreMatchsMultijoueursHtml('multijoueursNbMatchsCbGroup', nbMatchs)}
       <button class="btn" id="btnGenererPoulesMulti">▶️ ${seance.multijoueursPoules.length?'Régénérer':'Générer'} les poules</button>
       ${seance.multijoueursPoules.length ? '<p class="hint" style="margin-top:6px;">Régénérer efface les poules et les matchs multijoueurs déjà enregistrés pour cette séance.</p>' : ''}
     </div>
@@ -7918,6 +8018,8 @@ function imprimerClassementMultijoueursSeance(activite){
 
 /* -------------------------------------------------------------- INIT -- */
 document.addEventListener('DOMContentLoaded', async ()=>{
+  const elAppBuild = document.getElementById('appBuild');
+  if(elAppBuild) elAppBuild.textContent = APP_BUILD;
   await loadState();
   renderTabs();
   renderAll();

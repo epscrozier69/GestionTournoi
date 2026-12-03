@@ -1,0 +1,7 @@
+# Fichiers de travail locaux, jamais déployés sur GitHub Pages — seuls
+# gestiontournois.html, manifest.json, sw.js et xlsx.full.min.js le sont.
+*.md
+*.gs
+*.json
+!manifest.json
+.claude/

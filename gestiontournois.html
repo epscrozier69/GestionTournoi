@@ -645,6 +645,7 @@
   <div class="panel" id="panel-handball"></div>
   <div class="panel" id="panel-ultimate"></div>
   <div class="panel" id="panel-volley"></div>
+  <div class="panel" id="panel-parametres"></div>
 </main>
 
 <div class="modal-overlay" id="scoreModal" hidden>
@@ -730,7 +731,7 @@ if('serviceWorker' in navigator){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-8";
+const APP_BUILD = "03/12/2026-9";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -4524,7 +4525,11 @@ function corrigerVainqueurRotationHistorique(activite, matchId, winnerId){
 /* --------------------------------------------------------- RENDERING -- */
 function renderTabs(){
   const nav = document.getElementById('tabsNav');
-  const tabs = [{id:'general', label:'Général', icon:''}, ...Object.keys(ACTIVITIES).map(a=>({id:a, label:a, icon:ACTIVITIES[a].icon}))];
+  // "Paramètres" est volontairement tout à droite, après toutes les
+  // activités (jamais mélangé avec elles, pas un onglet d'activité) : c'est
+  // là que vivent les réglages communs à toute l'application (sauvegarde,
+  // lien Carnet de bord) — voir renderParametres.
+  const tabs = [{id:'general', label:'Général', icon:''}, ...Object.keys(ACTIVITIES).map(a=>({id:a, label:a, icon:ACTIVITIES[a].icon})), {id:'parametres', label:'Paramètres', icon:'⚙️'}];
   nav.innerHTML = tabs.map(t=>`<button data-tab="${t.id}" class="${t.id===currentTab?'active':''}">${t.icon?t.icon+' ':''}${t.label}</button>`).join('');
   nav.querySelectorAll('button').forEach(btn=>{
     btn.addEventListener('click', ()=>{
@@ -4533,7 +4538,9 @@ function renderTabs(){
       document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
       const panel = document.getElementById('panel-'+slug(currentTab));
       if(panel) panel.classList.add('active');
-      if(currentTab==='general') renderGeneral(); else renderActivityTab(currentTab);
+      if(currentTab==='general') renderGeneral();
+      else if(currentTab==='parametres') renderParametres();
+      else renderActivityTab(currentTab);
     });
   });
 }
@@ -4541,6 +4548,7 @@ function renderTabs(){
 function renderAll(){
   renderGeneral();
   Object.keys(ACTIVITIES).forEach(a=>renderActivityTab(a));
+  renderParametres();
 }
 
 /* Générique : tableau triable/filtrable */
@@ -4812,6 +4820,15 @@ function wireCarnetDeBordCard(){
   });
 }
 
+/* ---- Paramètres (réglages communs à toute l'application) ---- */
+function renderParametres(){
+  const panel = document.getElementById('panel-parametres');
+  if(!panel) return;
+  panel.innerHTML = `${renderSauvegardeCard()}${renderCarnetDeBordCard()}`;
+  wireSauvegardeCard();
+  wireCarnetDeBordCard();
+}
+
 /* ---- Général ---- */
 function renderGeneral(){
   const panel = document.getElementById('panel-general');
@@ -4823,12 +4840,8 @@ function renderGeneral(){
       <div class="card">
         <div class="toolbar"><div></div>${loadBtn}</div>
         <div class="empty-state">Aucune liste chargée. Cliquez sur le bouton pour récupérer les élèves du collège, puis choisissez une classe dans chaque onglet d'activité.</div>
-      </div>
-      ${renderSauvegardeCard()}
-      ${renderCarnetDeBordCard()}`;
+      </div>`;
     document.getElementById('btnChargerListe').addEventListener('click', onChargerListe);
-    wireSauvegardeCard();
-    wireCarnetDeBordCard();
     return;
   }
 
@@ -4837,12 +4850,8 @@ function renderGeneral(){
       <div class="card">
         <div class="toolbar"><div class="muted">${STATE.allStudents.length} élève(s) disponible(s) dans ${new Set(STATE.allStudents.map(s=>s.classe)).size} classe(s)</div>${loadBtn}</div>
         <div class="empty-state">Aucune classe encore choisie. Rendez-vous dans un onglet d'activité pour en sélectionner une.</div>
-      </div>
-      ${renderSauvegardeCard()}
-      ${renderCarnetDeBordCard()}`;
+      </div>`;
     document.getElementById('btnChargerListe').addEventListener('click', onChargerListe);
-    wireSauvegardeCard();
-    wireCarnetDeBordCard();
     return;
   }
 
@@ -4865,9 +4874,7 @@ function renderGeneral(){
         </div>
       </div>
       ${html}
-    </div>
-    ${renderSauvegardeCard()}
-    ${renderCarnetDeBordCard()}`;
+    </div>`;
   if(visible){
     wireTable(panel, 'general', columns, renderGeneral);
     document.getElementById('btnExportGeneral').addEventListener('click', exportGeneralExcel);
@@ -4878,8 +4885,6 @@ function renderGeneral(){
     renderGeneral();
   });
   document.getElementById('btnChargerListe').addEventListener('click', onChargerListe);
-  wireSauvegardeCard();
-  wireCarnetDeBordCard();
 }
 
 /* ---- Onglet d'activité ---- */

@@ -1,8 +1,12 @@
-const CACHE_NAME = 'eps-gestion-v1';
+const CACHE_NAME = 'eps-gestion-v2';
 const FICHIERS_A_METTRE_EN_CACHE = [
   './gestiontournois.html',
   './xlsx.full.min.js',
-  './manifest.json'
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-192-maskable.png',
+  './icon-512-maskable.png'
 ];
 
 self.addEventListener('install', (event) => {

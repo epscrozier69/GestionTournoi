@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>EPS Gestion des tournois</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#2563eb">
@@ -735,9 +735,30 @@ if('serviceWorker' in navigator){
   });
 }
 
+/* ---- Application installable (PWA) : tablette, téléphone, ordinateur ---- */
+const PWA_STATE = { evt:null, persisted:false };
+function pwaIsStandalone(){
+  return ['standalone','minimal-ui','fullscreen','window-controls-overlay'].some(m=>matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
+}
+window.addEventListener('beforeinstallprompt', (e)=>{
+  e.preventDefault();
+  PWA_STATE.evt = e;
+  if(currentTab === 'parametres') renderParametres();
+});
+window.addEventListener('appinstalled', ()=>{
+  PWA_STATE.evt = null;
+  alert('✅ Application installée sur cet appareil.');
+  if(currentTab === 'parametres') renderParametres();
+});
+/* demande au navigateur de ne pas effacer les données de l'appli s'il manque de place */
+if(navigator.storage && navigator.storage.persisted){
+  navigator.storage.persisted().then(p=> p || (navigator.storage.persist ? navigator.storage.persist() : false))
+    .then(p=>{ PWA_STATE.persisted = !!p; }).catch(()=>{});
+}
+
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-10";
+const APP_BUILD = "03/12/2026-11";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -4826,13 +4847,58 @@ function wireCarnetDeBordCard(){
   });
 }
 
+function renderInstallationCard(){
+  const ua = navigator.userAgent;
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(ua);
+  const samsung = /SamsungBrowser/i.test(ua);
+  let corps;
+  if(pwaIsStandalone()){
+    corps = '<p class="hint">✅ L\'application est installée : elle est ouverte depuis son icône, comme une application.</p>';
+  } else if(PWA_STATE.evt){
+    corps = `<div style="margin:8px 0;"><button class="btn" id="btnInstallerPwa">📲 Installer l'application sur cet appareil</button></div>
+      <p class="hint">Elle s'ouvrira ensuite depuis son icône, en plein écran, même sans réseau.</p>`;
+  } else if(!/^https?:$/.test(location.protocol)){
+    corps = '<p class="hint">⚠️ Pour installer l\'application, ouvrez-la depuis son adresse internet (GitHub Pages), pas depuis un fichier.</p>';
+  } else {
+    corps = `<p class="hint">${
+      ios ? "Tablette/téléphone Apple (Safari) : bouton <strong>Partager</strong> ⬆️ puis <strong>Sur l'écran d'accueil</strong>."
+      : android ? (samsung ? "Samsung Internet : menu <strong>≡</strong> puis <strong>Ajouter page à</strong> puis <strong>Écran d'accueil</strong>."
+                           : "Chrome Android : menu <strong>⋮</strong> puis <strong>Installer l'application</strong> (ou <strong>Ajouter à l'écran d'accueil</strong>).")
+      : "Ordinateur (Chrome ou Edge) : icône d'installation ⊕ dans la barre d'adresse, ou menu <strong>⋮</strong> puis <strong>Installer</strong>."
+    }</p>`;
+  }
+  return `
+    <div class="card">
+      <h3>📲 Installer l'application</h3>
+      ${corps}
+      <p class="hint">${PWA_STATE.persisted ? '🔒 Les données restent sur cet appareil : le navigateur ne les effacera pas pour gagner de la place.' : "Les données sont gardées sur cet appareil. Exportez une sauvegarde (.json) de temps en temps, par sécurité."}</p>
+    </div>`;
+}
+function wireInstallationCard(){
+  const btn = document.getElementById('btnInstallerPwa');
+  if(!btn) return;
+  btn.addEventListener('click', async ()=>{
+    const e = PWA_STATE.evt;
+    if(!e) return;
+    PWA_STATE.evt = null;
+    try{
+      e.prompt();
+      const r = await e.userChoice;
+      if(r && r.outcome !== 'accepted') PWA_STATE.evt = null;
+    }catch(err){}
+    renderParametres();
+  });
+}
+
 /* ---- Paramètres (réglages communs à toute l'application) ---- */
 function renderParametres(){
   const panel = document.getElementById('panel-parametres');
   if(!panel) return;
-  panel.innerHTML = `${renderSauvegardeCard()}${renderCarnetDeBordCard()}`;
+  panel.innerHTML = `${renderSauvegardeCard()}${renderCarnetDeBordCard()}${renderInstallationCard()}`;
   wireSauvegardeCard();
   wireCarnetDeBordCard();
+  wireInstallationCard();
 }
 
 /* ---- Général ---- */

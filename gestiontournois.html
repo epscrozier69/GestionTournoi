@@ -758,7 +758,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "03/12/2026-11";
+const APP_BUILD = "03/12/2026-12";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -7677,6 +7677,14 @@ function renderMultijoueursSection(activite){
   const tailleEquipe = seance.multijoueursTailleEquipe || 2;
   const nbMatchs = seance.multijoueursNbMatchs || 0;
 
+  const reglesCard = `
+    <div class="card">
+      <h3>📋 Règles affichées sur la fiche imprimée</h3>
+      <p class="hint">Texte commun à toutes les classes et toutes les poules (pas besoin de le ressaisir à chaque séance). Des consignes propres à une poule peuvent être ajoutées en plus, directement sur sa carte ci-dessus.</p>
+      <textarea id="txtReglesMultijoueurs" rows="9" style="width:100%;font-family:inherit;font-size:.85rem;padding:8px;border:1px solid var(--line);border-radius:8px;">${escapeHtml(STATE.reglesMultijoueurs || REGLES_MULTIJOUEURS_DEFAUT)}</textarea>
+      <button class="btn secondary small" id="btnReinitReglesMultijoueurs" style="margin-top:6px;">↩️ Réinitialiser le texte par défaut</button>
+    </div>`;
+
   let params = `
     <div class="card">
       <h3>⚙️ Configuration du tournoi multijoueurs</h3>
@@ -7690,15 +7698,9 @@ function renderMultijoueursSection(activite){
       ${nombreMatchsMultijoueursHtml('multijoueursNbMatchsCbGroup', nbMatchs)}
       <button class="btn" id="btnGenererPoulesMulti">▶️ ${seance.multijoueursPoules.length?'Régénérer':'Générer'} les poules</button>
       ${seance.multijoueursPoules.length ? '<p class="hint" style="margin-top:6px;">Régénérer efface les poules et les matchs multijoueurs déjà enregistrés pour cette séance.</p>' : ''}
-    </div>
-    <div class="card">
-      <h3>📋 Règles affichées sur la fiche imprimée</h3>
-      <p class="hint">Texte commun à toutes les classes et toutes les poules (pas besoin de le ressaisir à chaque séance). Des consignes propres à une poule peuvent être ajoutées en plus, directement sur sa carte ci-dessous.</p>
-      <textarea id="txtReglesMultijoueurs" rows="9" style="width:100%;font-family:inherit;font-size:.85rem;padding:8px;border:1px solid var(--line);border-radius:8px;">${escapeHtml(STATE.reglesMultijoueurs || REGLES_MULTIJOUEURS_DEFAUT)}</textarea>
-      <button class="btn secondary small" id="btnReinitReglesMultijoueurs" style="margin-top:6px;">↩️ Réinitialiser le texte par défaut</button>
     </div>`;
 
-  if(!seance.multijoueursPoules.length) return { params, matchs: '' };
+  if(!seance.multijoueursPoules.length){ params += reglesCard; return { params, matchs: '' }; }
 
   const reglesParPoule = seance.multijoueursReglesParPoule || {};
 
@@ -7747,6 +7749,8 @@ function renderMultijoueursSection(activite){
       </div>
     </div>`;
   }).join('') + `</div>`;
+
+  params += reglesCard;
 
   const desMatchsExistent = seance.multijoueursMatches.length > 0;
   params += `

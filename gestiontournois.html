@@ -3510,6 +3510,9 @@ function moveParticipantMultijoueurs(activite, studentId, targetPouleId){
   seance.multijoueursPoules.forEach(p=>{ p.members = p.members.filter(id=>id!==studentId); });
   const target = seance.multijoueursPoules.find(p=>p.id===targetPouleId);
   if(target) target.members.push(studentId);
+  // Une poule vidée de tous ses membres par ce déplacement est supprimée
+  // plutôt que laissée affichée vide.
+  seance.multijoueursPoules = seance.multijoueursPoules.filter(p=>p.members.length > 0);
   seance.multijoueursMatches = [];
   saveState();
   renderActivityTab(activite);
@@ -7525,6 +7528,15 @@ function renderRotationSection(activite){
 function renderMultijoueursSection(activite){
   const cd = currentClasseData(activite);
   const seance = currentSeance(activite);
+  // Une poule vidée de tous ses membres (ex. son dernier élève déplacé vers
+  // une autre poule via le menu déroulant) est supprimée plutôt que laissée
+  // affichée vide — ne devrait normalement plus se produire (voir
+  // moveParticipantMultijoueurs) mais nettoie aussi une poule déjà vide
+  // dans une sauvegarde existante.
+  if(seance.multijoueursPoules.some(p=>p.members.length === 0)){
+    seance.multijoueursPoules = seance.multijoueursPoules.filter(p=>p.members.length > 0);
+    saveState();
+  }
   const taillePoule = clamp(seance.multijoueursTaillePoule || 6, 4, 12);
   const tailleEquipe = seance.multijoueursTailleEquipe || 2;
   const nbMatchs = seance.multijoueursNbMatchs || 0;

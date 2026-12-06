@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eps-gestion-v3';
+const CACHE_NAME = 'eps-gestion-v4';
 const FICHIERS_A_METTRE_EN_CACHE = [
   './gestiontournois.html',
   './index.html',

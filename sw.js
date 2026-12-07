@@ -20,7 +20,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((noms) => Promise.all(
-      noms.filter((nom) => nom !== CACHE_NAME).map((nom) => caches.delete(nom))
+      noms.filter((nom) => nom.startsWith('eps-gestion-') && nom !== CACHE_NAME).map((nom) => caches.delete(nom))
     ))
   );
   self.clients.claim();

@@ -758,7 +758,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "06/12/2026-1";
+const APP_BUILD = "07/12/2026-1";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -1248,13 +1248,17 @@ function saveState(){
   localStorage.setItem('gt_state', JSON.stringify(STATE));
   scheduleCloudSync();
 }
-async function loadState(){
+// Ne lit QUE les données locales (rapide, jamais bloquant) : l'appli doit
+// pouvoir s'afficher immédiatement même sans réseau. La synchronisation cloud
+// se fait séparément, en arrière-plan (voir l'appel à
+// loadCloudStateIfAvailable() au démarrage), pour ne jamais retarder l'ouverture
+// de l'appli en cas de connexion lente ou absente.
+function loadLocalState(){
   try{
     const raw = localStorage.getItem('gt_state');
     if(raw) STATE = Object.assign(STATE, JSON.parse(raw));
   }catch(e){ /* garde l'état par défaut */ }
   ensureActivityData();
-  await loadCloudStateIfAvailable();
 }
 
 /* ------------------------------------------------- SYNCHRONISATION CLOUD */
@@ -8217,9 +8221,16 @@ function imprimerClassementMultijoueursSeance(activite){
 document.addEventListener('DOMContentLoaded', async ()=>{
   const elAppBuild = document.getElementById('appBuild');
   if(elAppBuild) elAppBuild.textContent = APP_BUILD;
-  await loadState();
+  loadLocalState();
   renderTabs();
   renderAll();
+  // La synchronisation cloud se fait en arrière-plan, sans jamais bloquer
+  // l'ouverture de l'appli (indispensable hors connexion) : l'affichage se
+  // met simplement à jour si une version plus récente est trouvée en ligne.
+  loadCloudStateIfAvailable().then(()=>{
+    renderTabs();
+    renderAll();
+  });
   document.getElementById('btnValiderScore').addEventListener('click', validerScoreModal);
   document.getElementById('btnAnnulerScore').addEventListener('click', closeScoreModal);
   document.getElementById('btnEffacerResultatMatch').addEventListener('click', btnEffacerResultatMatchClick);

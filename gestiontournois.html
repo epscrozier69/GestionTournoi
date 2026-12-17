@@ -159,11 +159,15 @@
   .seance-tab-date-input:hover{opacity:1;}
   .seance-tab-line{display:flex;align-items:center;gap:2px;}
   /* Numéro de séance éditable (voir definirNumeroSeance) : même gabarit que
-     le bouton "Séance" juste à côté, pour rester lisible comme un seul mot. */
+     le bouton "Séance" juste à côté, avec un soulignement pointillé pour
+     signaler que c'est modifiable (sinon indiscernable d'un simple texte). */
   .seance-tab-numero-input{
-    border:none;background:transparent;color:inherit;padding:0;cursor:text;font-family:inherit;
+    border:none;border-bottom:2px dotted currentColor;background:transparent;color:inherit;
+    padding:0;cursor:text;font-family:inherit;border-radius:0;
     font-weight:800;font-size:1.15rem;width:1.6em;text-align:center;-moz-appearance:textfield;
   }
+  .seance-tab-numero-input:hover,
+  .seance-tab-numero-input:focus{border-bottom-style:solid;outline:none;}
   .seance-tab-numero-input::-webkit-inner-spin-button,
   .seance-tab-numero-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
   .seance-tab-item.active .seance-tab-date-input::-webkit-calendar-picker-indicator{filter:invert(1);}
@@ -767,7 +771,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "17/12/2026-2";
+const APP_BUILD = "17/12/2026-3";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -5089,7 +5093,7 @@ function renderActivityTab(activite){
                 <div class="seance-tab-item active ${cd.seanceMasquee?'masquee':''}">
                   <div class="seance-tab-line">
                     <button data-seance-index="${i}">${cd.seanceMasquee?'👁️‍🗨️ ':''}Séance</button>
-                    <input type="number" class="seance-tab-numero-input" data-seance-numero-input="${i}" value="${s.numero}" min="1" step="1">
+                    <input type="number" class="seance-tab-numero-input" data-seance-numero-input="${i}" value="${s.numero}" min="1" step="1" title="Cliquer pour modifier le numéro de la séance">
                   </div>
                   <input type="date" class="seance-tab-date-input" data-seance-date-input="${i}" value="${formatDateSeanceValeur(s.dateCreation)}">
                 </div>`;
@@ -5348,6 +5352,12 @@ function renderActivityTab(activite){
     input.addEventListener('click', (e)=>{
       e.stopPropagation(); // ne pas aussi déclencher le masquage/affichage de la séance
     });
+    // Sélectionne tout le chiffre dès le clic/focus pour le réécrire
+    // directement, sans avoir à l'effacer à la main au préalable. Le navigateur
+    // replace sinon le curseur au clic (annulant la sélection) : on neutralise
+    // ce comportement par défaut sur le mouseup qui suit immédiatement.
+    input.addEventListener('mouseup', (e)=> e.preventDefault());
+    input.addEventListener('focus', ()=> input.select());
     input.addEventListener('change', ()=>{
       definirNumeroSeance(activite, parseInt(input.dataset.seanceNumeroInput, 10), input.value);
     });

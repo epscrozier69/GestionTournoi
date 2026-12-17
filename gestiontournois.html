@@ -157,6 +157,15 @@
     opacity:.85;cursor:pointer;padding:0;width:86px;text-align:center;font-family:inherit;
   }
   .seance-tab-date-input:hover{opacity:1;}
+  .seance-tab-line{display:flex;align-items:center;gap:2px;}
+  /* Numéro de séance éditable (voir definirNumeroSeance) : même gabarit que
+     le bouton "Séance" juste à côté, pour rester lisible comme un seul mot. */
+  .seance-tab-numero-input{
+    border:none;background:transparent;color:inherit;padding:0;cursor:text;font-family:inherit;
+    font-weight:800;font-size:1.15rem;width:1.6em;text-align:center;-moz-appearance:textfield;
+  }
+  .seance-tab-numero-input::-webkit-inner-spin-button,
+  .seance-tab-numero-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
   .seance-tab-item.active .seance-tab-date-input::-webkit-calendar-picker-indicator{filter:invert(1);}
   /* Les autres séances (pas celle affichée) sont repliées dans ce menu
      déroulant au lieu d'un pill chacune, pour que seule la séance en cours
@@ -758,7 +767,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "17/12/2026-1";
+const APP_BUILD = "17/12/2026-2";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -1304,6 +1313,30 @@ function definirDateSeance(activite, seanceIndex, valeur){
   const d = new Date(annee, mois - 1, jour, 12); // midi pour éviter tout décalage de fuseau horaire
   if(isNaN(d.getTime())) return;
   seance.dateCreation = d.toISOString();
+  saveState();
+  renderActivityTab(activite);
+}
+// Permet de corriger manuellement le numéro d'une séance (ex. séance oubliée
+// à l'origine, renumérotation après suppression) depuis le pill "Séance N"
+// (voir seance-tab-numero-input). seance.numero sert de clé pour retrouver
+// une séance précise ailleurs (ex. setWinsOverride) : un numéro déjà utilisé
+// par une autre séance de la même classe est donc refusé plutôt que de créer
+// une ambiguïté.
+function definirNumeroSeance(activite, seanceIndex, valeur){
+  const cd = currentClasseData(activite);
+  const seance = cd.seances[seanceIndex];
+  if(!seance) return;
+  const n = parseInt(valeur, 10);
+  if(!Number.isInteger(n) || n < 1){
+    renderActivityTab(activite); // réaffiche l'ancien numéro
+    return;
+  }
+  if(cd.seances.some((s,i)=>i!==seanceIndex && s.numero===n)){
+    alert(`Le numéro ${n} est déjà utilisé par une autre séance de cette classe.`);
+    renderActivityTab(activite);
+    return;
+  }
+  seance.numero = n;
   saveState();
   renderActivityTab(activite);
 }
@@ -5054,7 +5087,10 @@ function renderActivityTab(activite){
                   const s = cd.seances[i];
                   const pillCourant = `
                 <div class="seance-tab-item active ${cd.seanceMasquee?'masquee':''}">
-                  <button data-seance-index="${i}">${cd.seanceMasquee?'👁️‍🗨️ ':''}Séance ${s.numero}</button>
+                  <div class="seance-tab-line">
+                    <button data-seance-index="${i}">${cd.seanceMasquee?'👁️‍🗨️ ':''}Séance</button>
+                    <input type="number" class="seance-tab-numero-input" data-seance-numero-input="${i}" value="${s.numero}" min="1" step="1">
+                  </div>
                   <input type="date" class="seance-tab-date-input" data-seance-date-input="${i}" value="${formatDateSeanceValeur(s.dateCreation)}">
                 </div>`;
                   const autres = cd.seances.map((s2,j)=>j).filter(j=>j!==i);
@@ -5306,6 +5342,14 @@ function renderActivityTab(activite){
     });
     input.addEventListener('change', ()=>{
       definirDateSeance(activite, parseInt(input.dataset.seanceDateInput, 10), input.value);
+    });
+  });
+  panel.querySelectorAll('[data-seance-numero-input]').forEach(input=>{
+    input.addEventListener('click', (e)=>{
+      e.stopPropagation(); // ne pas aussi déclencher le masquage/affichage de la séance
+    });
+    input.addEventListener('change', ()=>{
+      definirNumeroSeance(activite, parseInt(input.dataset.seanceNumeroInput, 10), input.value);
     });
   });
   panel.querySelectorAll('[data-open-presence]').forEach(btn=>{

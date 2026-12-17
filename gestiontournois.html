@@ -758,7 +758,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "07/12/2026-2";
+const APP_BUILD = "17/12/2026-1";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -5440,7 +5440,14 @@ function renderActivityTab(activite){
             if(continuer) reporterMultijoueursSeancePrecedente(activite);
             else genererPoulesMultijoueursDepuisClassement(activite);
           } else {
-            reporterMultijoueursSeancePrecedente(activite);
+            // Séance précédente sans tournoi multijoueurs en cours (déjà
+            // terminé, autre type de tournoi, ou aucune séance précédente) :
+            // reporterMultijoueursSeancePrecedente ne ferait rien ici (elle ne
+            // sert qu'à reprendre un tournoi non terminé) — il faut générer
+            // tout de suite les poules en tenant compte du classement de la
+            // séance précédente (montée-descente si exploitable, sinon repli
+            // sur cd.multijoueursPoints/cd.wins).
+            genererPoulesMultijoueursDepuisClassement(activite);
           }
         }
       }

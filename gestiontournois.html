@@ -64,7 +64,7 @@
   /* Hiérarchie visuelle à 3 niveaux (via des couleurs de fond) : onglets de
      séance (violet, le plus marqué) > sous-onglets Présence/Type de
      tournoi/Évaluation technique (bleu) > sous-onglets Paramètres/Matchs et
-     résultats (gris, voir .inner-tab-bar) — pour que les 3 niveaux
+     résultats (rouge, voir .inner-tab-bar) — pour que les 3 niveaux
      d'imbrication se repèrent d'un coup d'œil, du plus large au plus précis. */
   .card-niveau-seance{background:#e0e7ff;border:4px solid #6366f1;}
   .card h3{margin:0 0 12px;font-size:1rem;display:flex;align-items:center;gap:8px;}
@@ -181,7 +181,7 @@
   /* Sous-onglets Présence / Type de tournoi : un seul bloc affiché à la fois
      pour alléger la présentation (avant : deux cartes toujours empilées).
      Teinte orange volontairement très différente du violet (niveau séance,
-     au-dessus) et du gris (niveau Paramètres/Matchs, en dessous), pour que
+     au-dessus) et du rouge (niveau Paramètres/Matchs, en dessous), pour que
      les 3 niveaux d'imbrication ne se confondent jamais. */
   .sub-tab-bar{display:flex;gap:6px;margin:14px 0 10px 12px;flex-wrap:wrap;background:#fff7ed;border:3px solid #fb923c;border-radius:16px;padding:8px;}
   /* Même gabarit que les onglets d'activité (nav.tabs button) tout en haut,
@@ -198,15 +198,15 @@
      ci-dessus) : volontairement très différents des onglets de séance
      (pilules violettes) et des sous-onglets Présence/Type de tournoi/
      Évaluation technique (pilules orange) — un "segmented control" compact,
-     teinté bleu-sarcelle, pour que les 3 niveaux d'onglets se distinguent
-     d'un coup d'œil au lieu de se ressembler tous. */
-  .inner-tab-bar{display:inline-flex;background:#cffafe;border:2px solid #22d3ee;border-radius:9px;padding:3px;gap:2px;margin:14px 0 10px 24px;}
+     teinté rouge, pour que les 3 niveaux d'onglets se distinguent d'un coup
+     d'œil au lieu de se ressembler tous. */
+  .inner-tab-bar{display:inline-flex;background:#fecaca;border:2px solid #dc2626;border-radius:9px;padding:3px;gap:2px;margin:14px 0 10px 24px;}
   .inner-tab-btn{
-    border:none;background:transparent;color:#0e7490;padding:6px 16px;border-radius:6px;cursor:pointer;
+    border:none;background:transparent;color:#7f1d1d;padding:6px 16px;border-radius:6px;cursor:pointer;
     font-weight:700;font-size:.8rem;transition:.15s;
   }
-  .inner-tab-btn:hover{color:#0e7490;}
-  .inner-tab-btn.active{background:#fecaca;color:#7f1d1d;box-shadow:0 1px 4px rgba(0,0,0,.18);}
+  .inner-tab-btn:hover{color:#7f1d1d;}
+  .inner-tab-btn.active{background:#dc2626;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);}
   /* Chaque classe importée est sa propre vignette (même gabarit que les
      cartes de l'appli : coins arrondis, ombre), plutôt qu'une pastille dans
      un conteneur partagé. La classe active se distingue par sa pleine
@@ -771,7 +771,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "17/12/2026-4";
+const APP_BUILD = "17/12/2026-5";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';

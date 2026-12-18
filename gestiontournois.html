@@ -330,10 +330,11 @@
   .nom-exclu{color:#94a3b8;text-decoration:line-through;font-weight:500;}
   .nom-exclu .muted{text-decoration:none;}
   /* Abandon individuel d'un élève dans un match multijoueurs (voir
-     toggleAbandonEleveMultijoueurs) : son nom reste barré en rouge, qu'il ait
-     été remplacé par un arbitre ou que toute son équipe soit forfait. */
+     toggleAbandonEleveMultijoueurs) : il est retiré de son équipe et devient
+     arbitre, barré en rouge dans la liste des arbitres. */
   .nom-abandon{color:var(--bad);text-decoration:line-through;font-weight:500;}
   .btn-flag-abandon{border:none;background:transparent;cursor:pointer;font-size:.85rem;padding:0 2px;vertical-align:middle;}
+  .match-multi-actions-row{display:flex;gap:8px;width:100%;margin-top:2px;}
   .match-row-multi.reporte .match-multi-equipe{cursor:default;}
   .match-row-multi.reporte .match-multi-equipe:hover{background:transparent;}
   .chrono-bar .chrono-start-multi{background:var(--bad);border-color:var(--bad);color:#fff;}
@@ -777,7 +778,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "18/12/2026-6";
+const APP_BUILD = "18/12/2026-7";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -946,7 +947,7 @@ function defaultSeance(numero, activite){
     multijoueursTailleEquipe:2, // format : 2c2, 3c3 ou 4c4
     multijoueursNbMatchs:0, // 0 = Auto (jusqu'à ce que tous les joueurs de la poule se soient rencontrés), sinon un nombre choisi directement
     multijoueursPoules:[], // [{id, nom, members:[studentId,...]}]
-    multijoueursMatches:[], // [{id, pouleId, tour, equipeA:[ids], equipeB:[ids], referees:[ids], scoreA, scoreB, pointsA, pointsB, winner:'A'|'B'|null, abandon:'A'|'B'|null, abandonsHistorique:[studentId,...], remplacements:[{sorti,entre},...], reporte?:boolean}]
+    multijoueursMatches:[], // [{id, pouleId, tour, equipeA:[ids], equipeB:[ids], referees:[ids], scoreA, scoreB, pointsA, pointsB, winner:'A'|'B'|null, abandonsEquipe:{studentId:'A'|'B'}, reporte?:boolean}]
     multijoueursModeMatch:'points', // 'points' (match au score) ou 'temps' (match chronométré, affiche un chrono)
     multijoueursDureeMatch:120, // secondes, utilisé seulement si multijoueursModeMatch==='temps'
     multijoueursReglesParPoule:{}, // {pouleId: texte spécifique à cette poule}, en complément du texte commun STATE.reglesMultijoueurs
@@ -3714,106 +3715,72 @@ function toggleVainqueurMultijoueurs(activite, matchIndex, equipe){
   saveState();
   renderActivityTab(activite);
 }
-// Abandon individuel (ex. élève blessé) dans un match multijoueurs. Deux cas :
-// - un arbitre de ce même match est disponible pour le remplacer : on ouvre
-//   une sélection (voir remplacementEnAttente/choisirArbitreRemplacant) —
-//   l'élève qui abandonne devient arbitre, l'arbitre choisi prend sa place
-//   dans l'équipe, et le match continue normalement (le score se saisit comme
-//   d'habitude).
-// - aucun arbitre disponible : l'équipe entière est déclarée forfait (0 point,
-//   l'autre équipe gagne avec le barème plein), comme l'abandon des tournois
-//   par poule (voir abandonScoreModal), mais seul le nom de l'élève concerné
-//   est affiché barré (m.abandonsHistorique), pas celui de ses coéquipiers.
-// Un élève déjà signalé comme ayant abandonné peut être annulé (voir
-// annulerAbandonEleve), que ce soit un remplacement ou un forfait d'équipe.
-let remplacementEnAttente = null; // {activite, matchIndex, studentId} — non persisté, juste le temps de choisir l'arbitre remplaçant
-
+// Abandon individuel (ex. élève blessé) dans un match multijoueurs : l'élève
+// est simplement retiré de son équipe pour ce match (elle continue à jouer
+// en infériorité numérique, ex. 2c2 au lieu de 3c3 — pas de remplacement
+// obligatoire) et devient arbitre de ce même match. m.abandonsEquipe retient
+// son équipe d'origine ('A'|'B'), pour l'affichage (nom barré côté arbitres)
+// et pour pouvoir annuler (voir annulerAbandonEleve).
+// Si l'enseignante préfère quand même garder des équipes complètes, elle peut
+// séparément faire entrer n'importe quel arbitre disponible dans une équipe
+// (voir demarrerAjoutArbitre/choisirArbitrePourEquipe) — une action
+// indépendante, pas liée à un abandon précis.
 function toggleAbandonEleveMultijoueurs(activite, matchIndex, studentId){
   const m = trouverMatchMultijoueurs(activite, matchIndex);
   if(!m || m.reporte) return;
-  if((m.abandonsHistorique||[]).includes(studentId)){
+  if(m.abandonsEquipe && m.abandonsEquipe[studentId]){
     annulerAbandonEleve(activite, matchIndex, studentId);
     return;
   }
-  if(remplacementEnAttente && remplacementEnAttente.activite===activite && remplacementEnAttente.matchIndex===matchIndex && remplacementEnAttente.studentId===studentId){
-    remplacementEnAttente = null; // reclique sur le même drapeau : annule la demande en attente
-    renderActivityTab(activite);
-    return;
-  }
-  if(m.referees.length){
-    remplacementEnAttente = { activite, matchIndex, studentId };
-    renderActivityTab(activite);
-    return;
-  }
-  if(!confirm("Aucun arbitre disponible dans ce match pour le remplacer : l'équipe est-elle forfait (0 point, l'autre équipe gagne) ?")) return;
-  const equipe = m.equipeA.includes(studentId) ? 'A' : 'B';
-  forfaitEquipeMultijoueurs(m, equipe);
-  if(!m.abandonsHistorique) m.abandonsHistorique = [];
-  m.abandonsHistorique.push(studentId);
-  recomputeCumulativeTotals(currentClasseData(activite), activite);
-  saveState();
-  renderActivityTab(activite);
-}
-// Déclare forfait toute l'équipe (0 point, l'autre équipe gagne avec le
-// barème plein) — n'affecte que le score, voir toggleAbandonEleveMultijoueurs
-// pour l'affichage individualisé (seul le nom de l'élève concerné est barré).
-function forfaitEquipeMultijoueurs(m, equipe){
-  m.abandon = equipe;
-  m.winner = equipe === 'A' ? 'B' : 'A';
-  m.pointsA = equipe === 'A' ? 0 : 4;
-  m.pointsB = equipe === 'B' ? 0 : 4;
-}
-// Remplace l'élève qui abandonne (remplacementEnAttente) par l'arbitre
-// choisi : l'arbitre prend sa place dans l'équipe, l'élève qui abandonne
-// devient arbitre à sa place (échange de rôle). Le match continue
-// normalement (aucun forfait), seul le nom de l'élève remplacé reste barré
-// (dans la liste des arbitres désormais) pour garder une trace.
-function choisirArbitreRemplacant(activite, matchIndex, arbitreId){
-  if(!remplacementEnAttente || remplacementEnAttente.activite!==activite || remplacementEnAttente.matchIndex!==matchIndex) return;
-  const { studentId } = remplacementEnAttente;
-  const m = trouverMatchMultijoueurs(activite, matchIndex);
-  if(!m){ remplacementEnAttente = null; return; }
-  const equipe = m.equipeA.includes(studentId) ? m.equipeA : (m.equipeB.includes(studentId) ? m.equipeB : null);
-  if(!equipe){ remplacementEnAttente = null; return; }
-  equipe[equipe.indexOf(studentId)] = arbitreId;
-  m.referees.splice(m.referees.indexOf(arbitreId), 1);
+  const equipe = m.equipeA.includes(studentId) ? 'A' : (m.equipeB.includes(studentId) ? 'B' : null);
+  if(!equipe) return;
+  const team = equipe === 'A' ? m.equipeA : m.equipeB;
+  team.splice(team.indexOf(studentId), 1);
   m.referees.push(studentId);
-  if(!m.remplacements) m.remplacements = [];
-  m.remplacements.push({ sorti: studentId, entre: arbitreId });
-  if(!m.abandonsHistorique) m.abandonsHistorique = [];
-  m.abandonsHistorique.push(studentId);
-  remplacementEnAttente = null;
+  if(!m.abandonsEquipe) m.abandonsEquipe = {};
+  m.abandonsEquipe[studentId] = equipe;
   saveState();
   renderActivityTab(activite);
 }
-function annulerRemplacementEnAttente(activite){
-  remplacementEnAttente = null;
-  renderActivityTab(activite);
-}
-// Annule l'abandon déclaré pour un élève (deuxième clic sur son drapeau, ou
-// sur son nom barré côté arbitres) : remet chacun à sa place initiale si un
-// remplacement avait eu lieu, ou annule le forfait d'équipe sinon.
+// Annule l'abandon déclaré pour un élève (deuxième clic sur son drapeau côté
+// arbitres) : le remet dans son équipe d'origine, en plus de ceux déjà en
+// place (ne retire personne d'autre).
 function annulerAbandonEleve(activite, matchIndex, studentId){
   const m = trouverMatchMultijoueurs(activite, matchIndex);
-  if(!m) return;
-  const remplacement = (m.remplacements||[]).find(r=>r.sorti===studentId);
-  if(remplacement){
-    const equipe = m.equipeA.includes(remplacement.entre) ? m.equipeA : (m.equipeB.includes(remplacement.entre) ? m.equipeB : null);
-    if(equipe) equipe[equipe.indexOf(remplacement.entre)] = studentId;
-    m.referees.splice(m.referees.indexOf(studentId), 1);
-    m.referees.push(remplacement.entre);
-    m.remplacements = m.remplacements.filter(r=>r.sorti!==studentId);
-  } else if(m.abandon){
-    const equipe = m.equipeA.includes(studentId) ? 'A' : (m.equipeB.includes(studentId) ? 'B' : null);
-    if(equipe === m.abandon){
-      m.abandon = null;
-      m.winner = null;
-      m.pointsA = null;
-      m.pointsB = null;
-    }
-  }
-  m.abandonsHistorique = (m.abandonsHistorique||[]).filter(id=>id!==studentId);
-  recomputeCumulativeTotals(currentClasseData(activite), activite);
+  if(!m || !m.abandonsEquipe || !m.abandonsEquipe[studentId]) return;
+  const equipe = m.abandonsEquipe[studentId];
+  const team = equipe === 'A' ? m.equipeA : m.equipeB;
+  team.push(studentId);
+  m.referees.splice(m.referees.indexOf(studentId), 1);
+  delete m.abandonsEquipe[studentId];
+  saveState();
+  renderActivityTab(activite);
+}
+// Fait entrer, à la demande (jamais automatique), un arbitre disponible dans
+// une équipe de ce match — par exemple pour compenser un abandon si
+// l'enseignante le souhaite, mais sans obligation : les élèves peuvent très
+// bien continuer en infériorité numérique. Simple ajout (n'enlève personne).
+let ajoutArbitreEnAttente = null; // {activite, matchIndex, equipe} — non persisté, le temps de choisir l'arbitre à faire entrer
+function demarrerAjoutArbitre(activite, matchIndex, equipe){
+  const m = trouverMatchMultijoueurs(activite, matchIndex);
+  if(!m || m.reporte || !m.referees.length) return;
+  ajoutArbitreEnAttente = (ajoutArbitreEnAttente && ajoutArbitreEnAttente.activite===activite && ajoutArbitreEnAttente.matchIndex===matchIndex && ajoutArbitreEnAttente.equipe===equipe)
+    ? null // reclique sur le même bouton : annule la demande en attente
+    : { activite, matchIndex, equipe };
+  renderActivityTab(activite);
+}
+function annulerAjoutArbitreEnAttente(activite){
+  ajoutArbitreEnAttente = null;
+  renderActivityTab(activite);
+}
+function choisirArbitrePourEquipe(activite, matchIndex, arbitreId){
+  if(!ajoutArbitreEnAttente || ajoutArbitreEnAttente.activite!==activite || ajoutArbitreEnAttente.matchIndex!==matchIndex) return;
+  const m = trouverMatchMultijoueurs(activite, matchIndex);
+  if(!m){ ajoutArbitreEnAttente = null; return; }
+  const team = ajoutArbitreEnAttente.equipe === 'A' ? m.equipeA : m.equipeB;
+  team.push(arbitreId);
+  m.referees.splice(m.referees.indexOf(arbitreId), 1);
+  ajoutArbitreEnAttente = null;
   saveState();
   renderActivityTab(activite);
 }
@@ -5635,13 +5602,20 @@ function renderActivityTab(activite){
     el.addEventListener('click', (ev)=>{
       ev.stopPropagation();
       const [matchIndex, arbitreId] = el.dataset.choisirArbitreMulti.split('::');
-      choisirArbitreRemplacant(activite, parseInt(matchIndex, 10), arbitreId);
+      choisirArbitrePourEquipe(activite, parseInt(matchIndex, 10), arbitreId);
     });
   });
-  const btnAnnulerRemplacementMulti = q('[data-annuler-remplacement-multi]');
-  if(btnAnnulerRemplacementMulti) btnAnnulerRemplacementMulti.addEventListener('click', (ev)=>{
+  panel.querySelectorAll('[data-ajouter-arbitre-multi]').forEach(el=>{
+    el.addEventListener('click', (ev)=>{
+      ev.stopPropagation();
+      const [matchIndex, equipe] = el.dataset.ajouterArbitreMulti.split('::');
+      demarrerAjoutArbitre(activite, parseInt(matchIndex, 10), equipe);
+    });
+  });
+  const btnAnnulerAjoutArbitreMulti = q('[data-annuler-ajout-arbitre-multi]');
+  if(btnAnnulerAjoutArbitreMulti) btnAnnulerAjoutArbitreMulti.addEventListener('click', (ev)=>{
     ev.stopPropagation();
-    annulerRemplacementEnAttente(activite);
+    annulerAjoutArbitreEnAttente(activite);
   });
 
   panel.querySelectorAll('[data-tournament-type]').forEach(btn=>{
@@ -8065,40 +8039,38 @@ function renderMultijoueursSection(activite){
         const matchesHtml = matchesPoule.length ? matchesPoule.map((m,idx)=>{
           const globalIdx = seance.multijoueursMatches.indexOf(m);
           const joue = m.pointsA !== undefined && m.pointsA !== null;
-          const vsLabel = m.abandon ? 'abandon' : (m.winner ? (m.winner==='A' ? '◀ vainqueur' : 'vainqueur ▶') : 'vs');
-          const abandonsHistorique = m.abandonsHistorique || [];
-          // Remplacement en attente (voir toggleAbandonEleveMultijoueurs) : ce
-          // match précis est-il en train d'attendre le choix de l'arbitre
-          // remplaçant ?
-          const remplacementIci = (remplacementEnAttente && remplacementEnAttente.activite===activite && remplacementEnAttente.matchIndex===globalIdx)
-            ? remplacementEnAttente : null;
+          const vsLabel = m.winner ? (m.winner==='A' ? '◀ vainqueur' : 'vainqueur ▶') : 'vs';
+          const abandonsEquipe = m.abandonsEquipe || {};
+          // Ajout d'arbitre en attente (voir demarrerAjoutArbitre) : ce match
+          // précis est-il en train d'attendre le choix de l'arbitre à faire
+          // entrer dans une équipe (A ou B) ?
+          const ajoutIci = (ajoutArbitreEnAttente && ajoutArbitreEnAttente.activite===activite && ajoutArbitreEnAttente.matchIndex===globalIdx)
+            ? ajoutArbitreEnAttente : null;
           const arbitresChips = !m.referees.length ? '<span class="muted">tout le monde joue</span>' : m.referees.map(id=>{
-            const aAbandonne = abandonsHistorique.includes(id);
+            const aAbandonne = !!abandonsEquipe[id];
             const nom = participantLabel(activite, id);
-            if(remplacementIci) return `<button class="btn ghost small" data-choisir-arbitre-multi="${globalIdx}::${id}">👉 ${nom}</button>`;
+            if(ajoutIci) return `<button class="btn ghost small" data-choisir-arbitre-multi="${globalIdx}::${id}">👉 ${nom}</button>`;
             if(aAbandonne) return `<span class="nom-abandon">${nom}</span> <button class="btn-flag-abandon" data-annuler-abandon-eleve-multi="${globalIdx}::${id}" title="Annuler l'abandon">↩️</button>`;
             return `<span>${nom}</span>`;
-          }).join(remplacementIci ? ' ' : ', ');
-          const bandeauRemplacement = remplacementIci
-            ? `<div class="hint" style="width:100%;margin:2px 0 0;color:var(--bad);font-weight:600;">🏳️ ${participantLabel(activite, remplacementIci.studentId)} abandonne — cliquez sur l'arbitre qui le remplace : <button class="btn ghost small" data-annuler-remplacement-multi>✖ Annuler</button></div>`
+          }).join(ajoutIci ? ' ' : ', ');
+          const bandeauAjout = ajoutIci
+            ? `<div class="hint" style="width:100%;margin:2px 0 0;color:var(--bad);font-weight:600;">Choisissez l'arbitre à faire entrer dans l'équipe ${ajoutIci.equipe} : <button class="btn ghost small" data-annuler-ajout-arbitre-multi>✖ Annuler</button></div>`
             : '';
+          // Abandon individuel (voir toggleAbandonEleveMultijoueurs) : un
+          // drapeau 🏳️ à côté du nom permet de signaler qu'UN élève précis
+          // (pas toute l'équipe) abandonne ce match ; il est alors retiré de
+          // l'équipe (qui continue en infériorité numérique, pas de
+          // remplacement obligatoire) et devient arbitre, barré dans la liste
+          // ci-dessus, avec une flèche d'annulation ↩️.
           // Équité du classement (voir computeMultijoueursExclusions) : un
           // élève qui a déjà joué plus de matchs que le minimum de la poule
           // voit son moins bon résultat en trop affiché en gris, barré —
           // visible pour lui seul, même si son partenaire (moins de matchs
           // joués) voit ce même match compter normalement de son côté.
-          // Abandon individuel (voir toggleAbandonEleveMultijoueurs) : un
-          // drapeau 🏳️ à côté du nom permet de signaler qu'UN élève précis
-          // (pas toute l'équipe) abandonne ce match ; une fois signalé, son
-          // nom reste barré et le drapeau devient une flèche d'annulation ↩️.
           const nomsEquipe = (ids)=>ids.map(id=>{
             const exclu = exclusionsPoule.has(m.id+'::'+id);
-            const aAbandonne = abandonsHistorique.includes(id);
-            const classes = [exclu?'nom-exclu':'', aAbandonne?'nom-abandon':''].filter(Boolean).join(' ');
-            const actionBtn = m.reporte ? '' : (aAbandonne
-              ? ` <button class="btn-flag-abandon" data-annuler-abandon-eleve-multi="${globalIdx}::${id}" title="Annuler l'abandon">↩️</button>`
-              : ` <button class="btn-flag-abandon" data-abandon-eleve-multi="${globalIdx}::${id}" title="Cet élève abandonne ce match">🏳️</button>`);
-            return `<div class="${classes}" ${exclu?'title="Ne compte pas dans le classement (déjà assez de matchs comptés pour cet élève)"':''}>${participantLabelCourt(activite, id)}${exclu?' <span class="muted">(hors classement)</span>':''}${actionBtn}</div>`;
+            const actionBtn = m.reporte ? '' : ` <button class="btn-flag-abandon" data-abandon-eleve-multi="${globalIdx}::${id}" title="Cet élève abandonne ce match">🏳️</button>`;
+            return `<div class="${exclu?'nom-exclu':''}" ${exclu?'title="Ne compte pas dans le classement (déjà assez de matchs comptés pour cet élève)"':''}>${participantLabelCourt(activite, id)}${exclu?' <span class="muted">(hors classement)</span>':''}${actionBtn}</div>`;
           }).join('');
           // m.reporte : match déjà joué lors de la séance précédente, repris
           // tel quel (voir reporterMultijoueursSeancePrecedente) — affiché en
@@ -8111,6 +8083,11 @@ function renderMultijoueursSection(activite){
           // détaillé, celui-ci se note à la main sur la fiche imprimée.
           const toggleA = m.reporte ? '' : ` data-toggle-vainqueur-multi="${globalIdx}::A"`;
           const toggleB = m.reporte ? '' : ` data-toggle-vainqueur-multi="${globalIdx}::B"`;
+          // Faire entrer un arbitre dans une équipe : toujours optionnel (les
+          // élèves peuvent continuer en infériorité numérique), proposé
+          // seulement s'il reste au moins un arbitre disponible pour ce match.
+          const ajoutBtnA = (m.reporte || !m.referees.length) ? '' : `<button class="btn ghost small" data-ajouter-arbitre-multi="${globalIdx}::A">+ Arbitre</button>`;
+          const ajoutBtnB = (m.reporte || !m.referees.length) ? '' : `<button class="btn ghost small" data-ajouter-arbitre-multi="${globalIdx}::B">+ Arbitre</button>`;
           return `
           <div class="match-row-multi ${classeCarte}">
             ${m.reporte ? '<span class="badge-deja-joue" style="align-self:flex-start;">✅ Déjà joué (séance précédente)</span>' : ''}
@@ -8120,7 +8097,8 @@ function renderMultijoueursSection(activite){
               <div class="match-multi-vs">${vsLabel}${joue ? `<br>(${m.pointsA}/${m.pointsB} pts)` : ''}</div>
               <div class="match-multi-equipe equipe-b ${m.winner==='B'?'winner':''}"${toggleB}>${nomsEquipe(m.equipeB)}</div>
             </div>
-            ${bandeauRemplacement}
+            ${(ajoutBtnA||ajoutBtnB) ? `<div class="match-multi-actions-row">${ajoutBtnA}${ajoutBtnB}</div>` : ''}
+            ${bandeauAjout}
             <div class="hint" style="width:100%;margin:2px 0 0;">🧑‍⚖️ Arbitres : ${arbitresChips}</div>
           </div>`;
         }).join('') : '<p class="hint" style="margin:6px 0 0;">Pas encore de matchs générés pour cette poule.</p>';

@@ -298,6 +298,7 @@
   .match-row:last-child{border-bottom:none;}
   .match-name{font-weight:600;}
   .match-name.winner{color:var(--ok);text-decoration:underline;}
+  .match-name.abandonne{color:var(--bad);text-decoration:line-through;}
   /* Tournoi multijoueurs : équipes ad hoc à 2/3/4 joueurs — les 2 équipes
      d'un match face à face, chaque binôme/trinôme empilé verticalement
      (un joueur par ligne) plutôt que listé en ligne avec des "+", pour
@@ -771,7 +772,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "18/12/2026-3";
+const APP_BUILD = "18/12/2026-4";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -6276,9 +6277,9 @@ function renderMatchesSection(activite){
       return `
       <div class="match-row" data-open-score="${m.idx}">
         <span class="tour-badge">Match ${i+1}</span>
-        <span class="match-name ${m.winner===m.a?'winner':''}">${participantLabel(activite, m.a)}</span>
+        <span class="match-name ${m.winner===m.a?'winner':''} ${m.abandon==='a'?'abandonne':''}">${participantLabel(activite, m.a)}</span>
         <span class="hint" style="margin:0 4px;">${scoreLabel}</span>
-        <span class="match-name ${m.winner===m.b?'winner':''}">${participantLabel(activite, m.b)}</span>
+        <span class="match-name ${m.winner===m.b?'winner':''} ${m.abandon==='b'?'abandonne':''}">${participantLabel(activite, m.b)}</span>
         ${joue ? `<span class="hint">(${m.pointsA}/${m.pointsB} pts)</span>` : ''}
       </div>`;
     }).join('');

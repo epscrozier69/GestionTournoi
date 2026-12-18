@@ -322,6 +322,8 @@
   .match-multi-equipe.equipe-a{text-align:right;}
   .match-multi-equipe.equipe-b{text-align:left;}
   .match-multi-equipe.winner{color:var(--ok);text-decoration:underline;background:#f0fdf4;}
+  .match-multi-equipe.abandonne{color:var(--bad);text-decoration:line-through;}
+  .match-multi-abandon-row{display:flex;gap:8px;width:100%;margin-top:2px;}
   /* Équité du classement (voir computeMultijoueursExclusions) : un élève qui
      a déjà joué plus de matchs que le minimum de sa poule voit son moins bon
      résultat en trop affiché ainsi — gris/barré, pour qu'on comprenne d'un
@@ -772,7 +774,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "18/12/2026-4";
+const APP_BUILD = "18/12/2026-5";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -3709,6 +3711,31 @@ function toggleVainqueurMultijoueurs(activite, matchIndex, equipe){
   saveState();
   renderActivityTab(activite);
 }
+// Abandon d'une des deux équipes d'un match multijoueurs (ex. élève blessé
+// ne pouvant pas continuer) — même principe que l'abandon des tournois par
+// poule (voir abandonScoreModal) : l'équipe qui abandonne marque 0 point,
+// l'autre remporte le match avec le barème plein (4 pts), sans repasser par
+// un clic normal sur le binôme vainqueur. Recliquer sur "Abandon" du même
+// côté annule l'abandon et remet le match "à faire" (comme pour un second
+// clic sur toggleVainqueurMultijoueurs).
+function abandonMultijoueurs(activite, matchIndex, equipe){
+  const m = trouverMatchMultijoueurs(activite, matchIndex);
+  if(!m || m.reporte) return;
+  if(m.abandon === equipe){
+    m.abandon = null;
+    m.winner = null;
+    m.pointsA = null;
+    m.pointsB = null;
+  } else {
+    m.abandon = equipe;
+    m.winner = equipe === 'A' ? 'B' : 'A';
+    m.pointsA = equipe === 'A' ? 0 : 4;
+    m.pointsB = equipe === 'B' ? 0 : 4;
+  }
+  recomputeCumulativeTotals(currentClasseData(activite), activite);
+  saveState();
+  renderActivityTab(activite);
+}
 // Génère les matchs d'une poule multijoueurs : à chaque match, 2 équipes de
 // seance.multijoueursTailleEquipe joueurs s'affrontent, les autres membres de
 // la poule arbitrent. On continue à générer des matchs (tours) tant que
@@ -5507,6 +5534,13 @@ function renderActivityTab(activite){
       ev.stopPropagation();
       const [matchIndex, equipe] = el.dataset.toggleVainqueurMulti.split('::');
       toggleVainqueurMultijoueurs(activite, parseInt(matchIndex, 10), equipe);
+    });
+  });
+  panel.querySelectorAll('[data-abandon-multi]').forEach(el=>{
+    el.addEventListener('click', (ev)=>{
+      ev.stopPropagation();
+      const [matchIndex, equipe] = el.dataset.abandonMulti.split('::');
+      abandonMultijoueurs(activite, parseInt(matchIndex, 10), equipe);
     });
   });
 
@@ -7931,7 +7965,7 @@ function renderMultijoueursSection(activite){
         const matchesHtml = matchesPoule.length ? matchesPoule.map((m,idx)=>{
           const globalIdx = seance.multijoueursMatches.indexOf(m);
           const joue = m.pointsA !== undefined && m.pointsA !== null;
-          const vsLabel = m.winner ? (m.winner==='A' ? '◀ vainqueur' : 'vainqueur ▶') : 'vs';
+          const vsLabel = m.abandon ? 'abandon' : (m.winner ? (m.winner==='A' ? '◀ vainqueur' : 'vainqueur ▶') : 'vs');
           const arbitresLabel = m.referees.length ? m.referees.map(id=>participantLabel(activite, id)).join(', ') : 'tout le monde joue';
           // Équité du classement (voir computeMultijoueursExclusions) : un
           // élève qui a déjà joué plus de matchs que le minimum de la poule
@@ -7953,15 +7987,25 @@ function renderMultijoueursSection(activite){
           // détaillé, celui-ci se note à la main sur la fiche imprimée.
           const toggleA = m.reporte ? '' : ` data-toggle-vainqueur-multi="${globalIdx}::A"`;
           const toggleB = m.reporte ? '' : ` data-toggle-vainqueur-multi="${globalIdx}::B"`;
+          // Abandon (élève blessé, ne peut pas continuer) : bouton distinct du
+          // clic sur le binôme (qui désigne un vainqueur normal) — voir
+          // abandonMultijoueurs. Masqué sur un match repris (m.reporte),
+          // comme le reste des actions de saisie.
+          const abandonBtns = m.reporte ? '' : `
+            <div class="match-multi-abandon-row">
+              <button class="btn ghost small" data-abandon-multi="${globalIdx}::A">🏳️ Abandon équipe A${m.abandon==='A'?' ✓':''}</button>
+              <button class="btn ghost small" data-abandon-multi="${globalIdx}::B">🏳️ Abandon équipe B${m.abandon==='B'?' ✓':''}</button>
+            </div>`;
           return `
           <div class="match-row-multi ${classeCarte}">
             ${m.reporte ? '<span class="badge-deja-joue" style="align-self:flex-start;">✅ Déjà joué (séance précédente)</span>' : ''}
             <span class="tour-badge" style="align-self:flex-start;">Match ${idx+1}</span>
             <div class="match-multi-core">
-              <div class="match-multi-equipe equipe-a ${m.winner==='A'?'winner':''}"${toggleA}>${nomsEquipe(m.equipeA)}</div>
+              <div class="match-multi-equipe equipe-a ${m.winner==='A'?'winner':''} ${m.abandon==='A'?'abandonne':''}"${toggleA}>${nomsEquipe(m.equipeA)}</div>
               <div class="match-multi-vs">${vsLabel}${joue ? `<br>(${m.pointsA}/${m.pointsB} pts)` : ''}</div>
-              <div class="match-multi-equipe equipe-b ${m.winner==='B'?'winner':''}"${toggleB}>${nomsEquipe(m.equipeB)}</div>
+              <div class="match-multi-equipe equipe-b ${m.winner==='B'?'winner':''} ${m.abandon==='B'?'abandonne':''}"${toggleB}>${nomsEquipe(m.equipeB)}</div>
             </div>
+            ${abandonBtns}
             <div class="hint" style="width:100%;margin:2px 0 0;">🧑‍⚖️ Arbitres : ${arbitresLabel}</div>
           </div>`;
         }).join('') : '<p class="hint" style="margin:6px 0 0;">Pas encore de matchs générés pour cette poule.</p>';

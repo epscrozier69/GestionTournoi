@@ -330,11 +330,18 @@
   .nom-exclu{color:#94a3b8;text-decoration:line-through;font-weight:500;}
   .nom-exclu .muted{text-decoration:none;}
   /* Abandon individuel d'un élève dans un match multijoueurs (voir
-     toggleAbandonEleveMultijoueurs) : il est retiré de son équipe et devient
-     arbitre, barré en rouge dans la liste des arbitres. */
+     deplacerParticipantMultijoueurs) : retiré de son équipe (glisser vers les
+     arbitres), barré en rouge dans la liste des arbitres. */
   .nom-abandon{color:var(--bad);text-decoration:line-through;font-weight:500;}
   .btn-flag-abandon{border:none;background:transparent;cursor:pointer;font-size:.85rem;padding:0 2px;vertical-align:middle;}
-  .match-multi-actions-row{display:flex;gap:8px;width:100%;margin-top:2px;}
+  /* Glisser-déposer d'un élève entre équipe A / équipe B / arbitres (voir
+     wireDragEleveMultijoueurs) : poignée tactile (touch-action:none pour ne
+     pas laisser le défilement de la page concurrencer le glissé), zone de
+     dépôt survolée mise en évidence, fantôme qui suit le doigt/la souris. */
+  .eleve-chip-draggable{touch-action:none;cursor:grab;}
+  .eleve-chip-dragging{opacity:.35;}
+  .drop-zone-hover{outline:3px dashed var(--ok);outline-offset:-3px;background:#f0fdf4;}
+  .drag-ghost{position:fixed;z-index:9999;pointer-events:none;padding:4px 10px;background:#1e293b;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.35);}
   .match-row-multi.reporte .match-multi-equipe{cursor:default;}
   .match-row-multi.reporte .match-multi-equipe:hover{background:transparent;}
   .chrono-bar .chrono-start-multi{background:var(--bad);border-color:var(--bad);color:#fff;}
@@ -778,7 +785,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "18/12/2026-7";
+const APP_BUILD = "18/12/2026-8";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -3715,74 +3722,104 @@ function toggleVainqueurMultijoueurs(activite, matchIndex, equipe){
   saveState();
   renderActivityTab(activite);
 }
-// Abandon individuel (ex. élève blessé) dans un match multijoueurs : l'élève
-// est simplement retiré de son équipe pour ce match (elle continue à jouer
-// en infériorité numérique, ex. 2c2 au lieu de 3c3 — pas de remplacement
-// obligatoire) et devient arbitre de ce même match. m.abandonsEquipe retient
-// son équipe d'origine ('A'|'B'), pour l'affichage (nom barré côté arbitres)
-// et pour pouvoir annuler (voir annulerAbandonEleve).
-// Si l'enseignante préfère quand même garder des équipes complètes, elle peut
-// séparément faire entrer n'importe quel arbitre disponible dans une équipe
-// (voir demarrerAjoutArbitre/choisirArbitrePourEquipe) — une action
-// indépendante, pas liée à un abandon précis.
-function toggleAbandonEleveMultijoueurs(activite, matchIndex, studentId){
+// Réorganisation d'un match multijoueurs par glisser-déposer (voir
+// wireDragEleveMultijoueurs) : un élève peut être glissé entre équipe A,
+// équipe B et arbitres, dans n'importe quel sens — par exemple pour un
+// abandon (équipe → arbitres, l'élève continue de participer comme arbitre)
+// ou pour compenser en faisant entrer un arbitre dans une équipe. Les
+// équipes peuvent très bien rester incomplètes (ex. 2c2 au lieu de 3c3), ce
+// n'est jamais obligatoire. m.abandonsEquipe retient l'équipe d'origine
+// ('A'|'B') d'un élève qui n'y est plus (pour l'afficher barré côté
+// arbitres, avec un ↩️ pour y revenir directement) ; l'entrée est levée dès
+// qu'il rejoue, dans cette équipe ou dans l'autre.
+function deplacerParticipantMultijoueurs(activite, matchIndex, studentId, destination){
   const m = trouverMatchMultijoueurs(activite, matchIndex);
   if(!m || m.reporte) return;
-  if(m.abandonsEquipe && m.abandonsEquipe[studentId]){
-    annulerAbandonEleve(activite, matchIndex, studentId);
-    return;
-  }
-  const equipe = m.equipeA.includes(studentId) ? 'A' : (m.equipeB.includes(studentId) ? 'B' : null);
-  if(!equipe) return;
-  const team = equipe === 'A' ? m.equipeA : m.equipeB;
-  team.splice(team.indexOf(studentId), 1);
-  m.referees.push(studentId);
+  const source = m.equipeA.includes(studentId) ? 'A' : (m.equipeB.includes(studentId) ? 'B' : (m.referees.includes(studentId) ? 'arbitre' : null));
+  if(!source || source === destination) return;
+  if(source==='A') m.equipeA.splice(m.equipeA.indexOf(studentId), 1);
+  else if(source==='B') m.equipeB.splice(m.equipeB.indexOf(studentId), 1);
+  else m.referees.splice(m.referees.indexOf(studentId), 1);
+  if(destination==='A') m.equipeA.push(studentId);
+  else if(destination==='B') m.equipeB.push(studentId);
+  else m.referees.push(studentId);
   if(!m.abandonsEquipe) m.abandonsEquipe = {};
-  m.abandonsEquipe[studentId] = equipe;
+  if((source==='A'||source==='B') && destination==='arbitre'){
+    if(!m.abandonsEquipe[studentId]) m.abandonsEquipe[studentId] = source;
+  } else if(destination==='A' || destination==='B'){
+    delete m.abandonsEquipe[studentId];
+  }
   saveState();
   renderActivityTab(activite);
 }
-// Annule l'abandon déclaré pour un élève (deuxième clic sur son drapeau côté
-// arbitres) : le remet dans son équipe d'origine, en plus de ceux déjà en
-// place (ne retire personne d'autre).
+// Raccourci pour le bouton ↩️ (annuler l'abandon) : remet l'élève directement
+// dans l'équipe enregistrée dans m.abandonsEquipe, sans avoir à le glisser.
 function annulerAbandonEleve(activite, matchIndex, studentId){
   const m = trouverMatchMultijoueurs(activite, matchIndex);
   if(!m || !m.abandonsEquipe || !m.abandonsEquipe[studentId]) return;
-  const equipe = m.abandonsEquipe[studentId];
-  const team = equipe === 'A' ? m.equipeA : m.equipeB;
-  team.push(studentId);
-  m.referees.splice(m.referees.indexOf(studentId), 1);
-  delete m.abandonsEquipe[studentId];
-  saveState();
-  renderActivityTab(activite);
+  deplacerParticipantMultijoueurs(activite, matchIndex, studentId, m.abandonsEquipe[studentId]);
 }
-// Fait entrer, à la demande (jamais automatique), un arbitre disponible dans
-// une équipe de ce match — par exemple pour compenser un abandon si
-// l'enseignante le souhaite, mais sans obligation : les élèves peuvent très
-// bien continuer en infériorité numérique. Simple ajout (n'enlève personne).
-let ajoutArbitreEnAttente = null; // {activite, matchIndex, equipe} — non persisté, le temps de choisir l'arbitre à faire entrer
-function demarrerAjoutArbitre(activite, matchIndex, equipe){
-  const m = trouverMatchMultijoueurs(activite, matchIndex);
-  if(!m || m.reporte || !m.referees.length) return;
-  ajoutArbitreEnAttente = (ajoutArbitreEnAttente && ajoutArbitreEnAttente.activite===activite && ajoutArbitreEnAttente.matchIndex===matchIndex && ajoutArbitreEnAttente.equipe===equipe)
-    ? null // reclique sur le même bouton : annule la demande en attente
-    : { activite, matchIndex, equipe };
-  renderActivityTab(activite);
-}
-function annulerAjoutArbitreEnAttente(activite){
-  ajoutArbitreEnAttente = null;
-  renderActivityTab(activite);
-}
-function choisirArbitrePourEquipe(activite, matchIndex, arbitreId){
-  if(!ajoutArbitreEnAttente || ajoutArbitreEnAttente.activite!==activite || ajoutArbitreEnAttente.matchIndex!==matchIndex) return;
-  const m = trouverMatchMultijoueurs(activite, matchIndex);
-  if(!m){ ajoutArbitreEnAttente = null; return; }
-  const team = ajoutArbitreEnAttente.equipe === 'A' ? m.equipeA : m.equipeB;
-  team.push(arbitreId);
-  m.referees.splice(m.referees.indexOf(arbitreId), 1);
-  ajoutArbitreEnAttente = null;
-  saveState();
-  renderActivityTab(activite);
+// true juste après qu'un glisser-déposer vient d'aboutir (voir
+// wireDragEleveMultijoueurs) : le click de fin de geste qui suit sur la même
+// zone (data-toggle-vainqueur-multi) doit être ignoré, sinon le dépôt
+// désignerait EN PLUS un vainqueur. Remis à false juste après lecture.
+let dragJustHappened = false;
+// Glisser-déposer tactile/souris (Pointer Events, pas l'API HTML5 Drag qui ne
+// fonctionne pas de façon fiable sur tablette Android) : chaque élève
+// (data-drag-eleve) peut être glissé vers une des 3 zones d'un même match
+// (data-drop-zone="A"|"B"|"arbitre", repérées par data-drop-match) pour
+// réorganiser équipes/arbitres librement (voir deplacerParticipantMultijoueurs).
+// Un simple tap (sans dépasser le seuil de déplacement) ne déclenche aucun
+// glissé, pour ne pas gêner le tap normal sur l'équipe (désigner un vainqueur).
+function wireDragEleveMultijoueurs(panel, activite){
+  const SEUIL = 8; // pixels avant de considérer que c'est un glissé, pas un tap
+  panel.querySelectorAll('[data-drag-eleve]').forEach(chip=>{
+    chip.addEventListener('pointerdown', (ev)=>{
+      if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+      const startX = ev.clientX, startY = ev.clientY;
+      const studentId = chip.dataset.dragEleve;
+      const matchIndex = parseInt(chip.dataset.dragMatch, 10);
+      let dragging = false, ghost = null, zoneSurvolee = null;
+      function onMove(moveEv){
+        const dx = moveEv.clientX - startX, dy = moveEv.clientY - startY;
+        if(!dragging){
+          if(Math.hypot(dx, dy) < SEUIL) return;
+          dragging = true;
+          chip.classList.add('eleve-chip-dragging');
+          ghost = document.createElement('div');
+          ghost.className = 'drag-ghost';
+          ghost.textContent = chip.textContent.trim();
+          document.body.appendChild(ghost);
+        }
+        ghost.style.left = (moveEv.clientX + 14) + 'px';
+        ghost.style.top = (moveEv.clientY + 14) + 'px';
+        const sousLeDoigt = document.elementFromPoint(moveEv.clientX, moveEv.clientY);
+        const zone = sousLeDoigt && sousLeDoigt.closest(`[data-drop-zone][data-drop-match="${matchIndex}"]`);
+        if(zone !== zoneSurvolee){
+          if(zoneSurvolee) zoneSurvolee.classList.remove('drop-zone-hover');
+          zoneSurvolee = zone || null;
+          if(zoneSurvolee) zoneSurvolee.classList.add('drop-zone-hover');
+        }
+      }
+      function onUp(){
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onUp);
+        if(!dragging) return;
+        chip.classList.remove('eleve-chip-dragging');
+        if(ghost) ghost.remove();
+        if(zoneSurvolee){
+          zoneSurvolee.classList.remove('drop-zone-hover');
+          dragJustHappened = true;
+          setTimeout(()=>{ dragJustHappened = false; }, 50);
+          deplacerParticipantMultijoueurs(activite, matchIndex, studentId, zoneSurvolee.dataset.dropZone);
+        }
+      }
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
+    });
+  });
 }
 // Génère les matchs d'une poule multijoueurs : à chaque match, 2 équipes de
 // seance.multijoueursTailleEquipe joueurs s'affrontent, les autres membres de
@@ -5580,15 +5617,12 @@ function renderActivityTab(activite){
   panel.querySelectorAll('[data-toggle-vainqueur-multi]').forEach(el=>{
     el.addEventListener('click', (ev)=>{
       ev.stopPropagation();
+      // Un glisser-déposer qui vient de se terminer sur cette même zone
+      // déclenche aussi un click de fin de geste : on l'ignore (voir
+      // wireDragEleveMultijoueurs) pour ne pas en plus désigner un vainqueur.
+      if(dragJustHappened) return;
       const [matchIndex, equipe] = el.dataset.toggleVainqueurMulti.split('::');
       toggleVainqueurMultijoueurs(activite, parseInt(matchIndex, 10), equipe);
-    });
-  });
-  panel.querySelectorAll('[data-abandon-eleve-multi]').forEach(el=>{
-    el.addEventListener('click', (ev)=>{
-      ev.stopPropagation();
-      const [matchIndex, studentId] = el.dataset.abandonEleveMulti.split('::');
-      toggleAbandonEleveMultijoueurs(activite, parseInt(matchIndex, 10), studentId);
     });
   });
   panel.querySelectorAll('[data-annuler-abandon-eleve-multi]').forEach(el=>{
@@ -5598,25 +5632,7 @@ function renderActivityTab(activite){
       annulerAbandonEleve(activite, parseInt(matchIndex, 10), studentId);
     });
   });
-  panel.querySelectorAll('[data-choisir-arbitre-multi]').forEach(el=>{
-    el.addEventListener('click', (ev)=>{
-      ev.stopPropagation();
-      const [matchIndex, arbitreId] = el.dataset.choisirArbitreMulti.split('::');
-      choisirArbitrePourEquipe(activite, parseInt(matchIndex, 10), arbitreId);
-    });
-  });
-  panel.querySelectorAll('[data-ajouter-arbitre-multi]').forEach(el=>{
-    el.addEventListener('click', (ev)=>{
-      ev.stopPropagation();
-      const [matchIndex, equipe] = el.dataset.ajouterArbitreMulti.split('::');
-      demarrerAjoutArbitre(activite, parseInt(matchIndex, 10), equipe);
-    });
-  });
-  const btnAnnulerAjoutArbitreMulti = q('[data-annuler-ajout-arbitre-multi]');
-  if(btnAnnulerAjoutArbitreMulti) btnAnnulerAjoutArbitreMulti.addEventListener('click', (ev)=>{
-    ev.stopPropagation();
-    annulerAjoutArbitreEnAttente(activite);
-  });
+  wireDragEleveMultijoueurs(panel, activite);
 
   panel.querySelectorAll('[data-tournament-type]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
@@ -8041,27 +8057,23 @@ function renderMultijoueursSection(activite){
           const joue = m.pointsA !== undefined && m.pointsA !== null;
           const vsLabel = m.winner ? (m.winner==='A' ? '◀ vainqueur' : 'vainqueur ▶') : 'vs';
           const abandonsEquipe = m.abandonsEquipe || {};
-          // Ajout d'arbitre en attente (voir demarrerAjoutArbitre) : ce match
-          // précis est-il en train d'attendre le choix de l'arbitre à faire
-          // entrer dans une équipe (A ou B) ?
-          const ajoutIci = (ajoutArbitreEnAttente && ajoutArbitreEnAttente.activite===activite && ajoutArbitreEnAttente.matchIndex===globalIdx)
-            ? ajoutArbitreEnAttente : null;
+          // Réorganisation par glisser-déposer (voir wireDragEleveMultijoueurs/
+          // deplacerParticipantMultijoueurs) : chaque nom est une poignée
+          // glissable (data-drag-eleve) vers une des 3 zones de ce match
+          // (data-drop-zone="A"|"B"|"arbitre", repérées par data-drop-match).
+          // Un simple tap (sans glisser) sur l'équipe continue de désigner le
+          // vainqueur, comme avant (voir toggleVainqueurMultijoueurs).
+          const chipEleveAttrs = (id, extraClass, titleText)=>{
+            const classes = ['eleve-chip-draggable', extraClass||''].filter(Boolean).join(' ');
+            const drag = m.reporte ? '' : ` data-drag-eleve="${id}" data-drag-match="${globalIdx}"`;
+            return ` class="${classes}"${drag} title="${titleText || "Glisser pour changer d'équipe ou d'arbitre"}"`;
+          };
           const arbitresChips = !m.referees.length ? '<span class="muted">tout le monde joue</span>' : m.referees.map(id=>{
             const aAbandonne = !!abandonsEquipe[id];
             const nom = participantLabel(activite, id);
-            if(ajoutIci) return `<button class="btn ghost small" data-choisir-arbitre-multi="${globalIdx}::${id}">👉 ${nom}</button>`;
-            if(aAbandonne) return `<span class="nom-abandon">${nom}</span> <button class="btn-flag-abandon" data-annuler-abandon-eleve-multi="${globalIdx}::${id}" title="Annuler l'abandon">↩️</button>`;
-            return `<span>${nom}</span>`;
-          }).join(ajoutIci ? ' ' : ', ');
-          const bandeauAjout = ajoutIci
-            ? `<div class="hint" style="width:100%;margin:2px 0 0;color:var(--bad);font-weight:600;">Choisissez l'arbitre à faire entrer dans l'équipe ${ajoutIci.equipe} : <button class="btn ghost small" data-annuler-ajout-arbitre-multi>✖ Annuler</button></div>`
-            : '';
-          // Abandon individuel (voir toggleAbandonEleveMultijoueurs) : un
-          // drapeau 🏳️ à côté du nom permet de signaler qu'UN élève précis
-          // (pas toute l'équipe) abandonne ce match ; il est alors retiré de
-          // l'équipe (qui continue en infériorité numérique, pas de
-          // remplacement obligatoire) et devient arbitre, barré dans la liste
-          // ci-dessus, avec une flèche d'annulation ↩️.
+            if(aAbandonne) return `<span${chipEleveAttrs(id, 'nom-abandon')}>${nom}</span> <button class="btn-flag-abandon" data-annuler-abandon-eleve-multi="${globalIdx}::${id}" title="Annuler l'abandon">↩️</button>`;
+            return `<span${chipEleveAttrs(id)}>${nom}</span>`;
+          }).join(', ');
           // Équité du classement (voir computeMultijoueursExclusions) : un
           // élève qui a déjà joué plus de matchs que le minimum de la poule
           // voit son moins bon résultat en trop affiché en gris, barré —
@@ -8069,8 +8081,7 @@ function renderMultijoueursSection(activite){
           // joués) voit ce même match compter normalement de son côté.
           const nomsEquipe = (ids)=>ids.map(id=>{
             const exclu = exclusionsPoule.has(m.id+'::'+id);
-            const actionBtn = m.reporte ? '' : ` <button class="btn-flag-abandon" data-abandon-eleve-multi="${globalIdx}::${id}" title="Cet élève abandonne ce match">🏳️</button>`;
-            return `<div class="${exclu?'nom-exclu':''}" ${exclu?'title="Ne compte pas dans le classement (déjà assez de matchs comptés pour cet élève)"':''}>${participantLabelCourt(activite, id)}${exclu?' <span class="muted">(hors classement)</span>':''}${actionBtn}</div>`;
+            return `<div${chipEleveAttrs(id, exclu?'nom-exclu':'', exclu?'Ne compte pas dans le classement (déjà assez de matchs comptés pour cet élève)':undefined)}>${participantLabelCourt(activite, id)}${exclu?' <span class="muted">(hors classement)</span>':''}</div>`;
           }).join('');
           // m.reporte : match déjà joué lors de la séance précédente, repris
           // tel quel (voir reporterMultijoueursSeancePrecedente) — affiché en
@@ -8083,23 +8094,19 @@ function renderMultijoueursSection(activite){
           // détaillé, celui-ci se note à la main sur la fiche imprimée.
           const toggleA = m.reporte ? '' : ` data-toggle-vainqueur-multi="${globalIdx}::A"`;
           const toggleB = m.reporte ? '' : ` data-toggle-vainqueur-multi="${globalIdx}::B"`;
-          // Faire entrer un arbitre dans une équipe : toujours optionnel (les
-          // élèves peuvent continuer en infériorité numérique), proposé
-          // seulement s'il reste au moins un arbitre disponible pour ce match.
-          const ajoutBtnA = (m.reporte || !m.referees.length) ? '' : `<button class="btn ghost small" data-ajouter-arbitre-multi="${globalIdx}::A">+ Arbitre</button>`;
-          const ajoutBtnB = (m.reporte || !m.referees.length) ? '' : `<button class="btn ghost small" data-ajouter-arbitre-multi="${globalIdx}::B">+ Arbitre</button>`;
+          const dropA = m.reporte ? '' : ` data-drop-zone="A" data-drop-match="${globalIdx}"`;
+          const dropB = m.reporte ? '' : ` data-drop-zone="B" data-drop-match="${globalIdx}"`;
+          const dropArbitre = m.reporte ? '' : ` data-drop-zone="arbitre" data-drop-match="${globalIdx}"`;
           return `
           <div class="match-row-multi ${classeCarte}">
             ${m.reporte ? '<span class="badge-deja-joue" style="align-self:flex-start;">✅ Déjà joué (séance précédente)</span>' : ''}
             <span class="tour-badge" style="align-self:flex-start;">Match ${idx+1}</span>
             <div class="match-multi-core">
-              <div class="match-multi-equipe equipe-a ${m.winner==='A'?'winner':''}"${toggleA}>${nomsEquipe(m.equipeA)}</div>
+              <div class="match-multi-equipe equipe-a ${m.winner==='A'?'winner':''}"${toggleA}${dropA}>${nomsEquipe(m.equipeA)}</div>
               <div class="match-multi-vs">${vsLabel}${joue ? `<br>(${m.pointsA}/${m.pointsB} pts)` : ''}</div>
-              <div class="match-multi-equipe equipe-b ${m.winner==='B'?'winner':''}"${toggleB}>${nomsEquipe(m.equipeB)}</div>
+              <div class="match-multi-equipe equipe-b ${m.winner==='B'?'winner':''}"${toggleB}${dropB}>${nomsEquipe(m.equipeB)}</div>
             </div>
-            ${(ajoutBtnA||ajoutBtnB) ? `<div class="match-multi-actions-row">${ajoutBtnA}${ajoutBtnB}</div>` : ''}
-            ${bandeauAjout}
-            <div class="hint" style="width:100%;margin:2px 0 0;">🧑‍⚖️ Arbitres : ${arbitresChips}</div>
+            <div class="hint"${dropArbitre} style="width:100%;margin:2px 0 0;">🧑‍⚖️ Arbitres : ${arbitresChips}</div>
           </div>`;
         }).join('') : '<p class="hint" style="margin:6px 0 0;">Pas encore de matchs générés pour cette poule.</p>';
         return `

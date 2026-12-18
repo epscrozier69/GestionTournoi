@@ -771,7 +771,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "17/12/2026-5";
+const APP_BUILD = "18/12/2026-1";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -1685,7 +1685,17 @@ async function onChargerListe(){
   const btn = document.getElementById('btnChargerListe');
   if(btn){ btn.disabled = true; btn.textContent = 'Chargement...'; }
   try{
-    STATE.allStudents = await fetchCollegeList();
+    const importes = await fetchCollegeList();
+    // Les élèves ajoutés à la main (voir ajouterEleveManuel, depuis la carte
+    // Présence) ne sont pas dans le fichier du collège : on les garde après un
+    // rechargement, sauf si ce même élève (nom+prénom+classe) apparaît
+    // désormais dans le fichier importé — on garde alors cette version-là
+    // (plus à jour) à la place, pour éviter un doublon.
+    const clesImportees = new Set(importes.map(s=>normalizeNomKey(s.nomPrenom) + '|' + s.classe));
+    const manuelsAConserver = (STATE.allStudents || []).filter(s=>
+      s.manuel && !clesImportees.has(normalizeNomKey(s.nomPrenom) + '|' + s.classe)
+    );
+    STATE.allStudents = importes.concat(manuelsAConserver);
     saveState();
     renderAll();
   }catch(err){
@@ -1694,6 +1704,30 @@ async function onChargerListe(){
     const b = document.getElementById('btnChargerListe');
     if(b) b.disabled = false;
   }
+}
+
+// Un élève absent du fichier importé (ex. arrivé en cours d'année, avant que
+// la liste du collège soit mise à jour) peut être ajouté à la main depuis la
+// carte Présence d'une séance. Marqué manuel:true pour être conservé lors
+// d'un futur rechargement de la liste du collège (voir onChargerListe), tant
+// que ce même élève n'y apparaît pas déjà.
+function ajouterEleveManuel(activite, classe){
+  const nom = prompt(`Ajouter un élève dans la classe ${classe}\n\nNom de famille ?`);
+  if(nom === null || !nom.trim()) return;
+  const prenom = prompt('Prénom ?');
+  if(prenom === null || !prenom.trim()) return;
+  const sexeSaisi = prompt('Sexe (F ou G, laisser vide si inconnu) ?', '');
+  if(sexeSaisi === null) return;
+  const nomPrenom = nom.trim().toUpperCase() + ' ' + prenom.trim();
+  let id = slug(nomPrenom) + '_' + slug(classe);
+  let n = 1;
+  while(STATE.allStudents.some(s=>s.id===id)){
+    n++;
+    id = slug(nomPrenom) + '_' + slug(classe) + '_' + n;
+  }
+  STATE.allStudents.push({ id, nomPrenom, classe, sexe: normalizeSexe(sexeSaisi), manuel:true });
+  saveState();
+  renderActivityTab(activite);
 }
 
 /* --------------------------------------------------------- EXCEL export */
@@ -5367,6 +5401,8 @@ function renderActivityTab(activite){
   });
   const btnResyncCarnetDeBord = q('#btnResyncCarnetDeBord');
   if(btnResyncCarnetDeBord) btnResyncCarnetDeBord.addEventListener('click', ()=>onResyncCarnetDeBord(activite));
+  const btnAjouterEleve = q('#btnAjouterEleve');
+  if(btnAjouterEleve) btnAjouterEleve.addEventListener('click', ()=>ajouterEleveManuel(activite, cd.classe));
   panel.querySelectorAll('[data-niveau-valeur]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const eleveId = btn.closest('[data-niveau-eleve]').dataset.niveauEleve;
@@ -6006,6 +6042,7 @@ function renderPresenceCard(activite, students, seance){
   const btnResyncCdb = (cfgCdb && cfgCdb.scriptUrl && cfgCdb.key)
     ? `<button class="btn small ghost" id="btnResyncCarnetDeBord" title="Revérifier l'appel dans Carnet de bord pour cette date (sans écraser les statuts déjà saisis ici)">🔄 Carnet de bord</button>`
     : '';
+  const btnAjouterEleve = `<button class="btn small ghost" id="btnAjouterEleve" title="Ajouter un élève absent de la liste importée (ex. arrivé en cours d'année)">➕ Élève</button>`;
 
   // Ultimate et Volley : liste verticale avec, en plus du statut, un niveau
   // (1 = meilleur à 4 = moins bon) à cocher pour chaque élève, utilisé ensuite
@@ -6033,7 +6070,7 @@ function renderPresenceCard(activite, students, seance){
       <div class="card">
         <div class="toolbar" style="margin-bottom:0;">
           <h3 style="margin:0;">🧍 Présence — Séance ${seance.numero} <span class="muted">(${presents}/${students.length} présents)</span></h3>
-          ${btnResyncCdb}
+          ${btnAjouterEleve}${btnResyncCdb}
         </div>
         <p class="hint">Cliquez sur un élève pour choisir un statut détaillé (matériel manquant inclus), ou directement sur ABS/DISP à droite pour l'exclure du tournoi par poule et de l'évaluation technique de cette séance. À droite, cochez son niveau (1 = meilleur, 4 = moins bon) pour composer des équipes homogènes ou hétérogènes.</p>
         <div class="presence-list-vertical">${rows}</div>
@@ -6044,7 +6081,7 @@ function renderPresenceCard(activite, students, seance){
     <div class="card">
       <div class="toolbar" style="margin-bottom:0;">
         <h3 style="margin:0;">🧍 Présence — Séance ${seance.numero} <span class="muted">(${presents}/${students.length} présents)</span></h3>
-        ${btnResyncCdb}
+        ${btnAjouterEleve}${btnResyncCdb}
       </div>
       <p class="hint">Cliquez sur un élève pour choisir son statut (absent, matériel manquant, dispensé) et l'exclure des poules/défis de cette séance.</p>
       <div class="presence-list">

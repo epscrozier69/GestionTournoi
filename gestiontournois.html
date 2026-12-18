@@ -771,7 +771,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "18/12/2026-2";
+const APP_BUILD = "18/12/2026-3";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -6047,6 +6047,11 @@ function onResyncCarnetDeBord(activite){
 }
 
 function renderPresenceCard(activite, students, seance){
+  // Affiché par ordre alphabétique quel que soit l'ordre réel dans
+  // STATE.allStudents (ex. élève ajouté à la main, voir ajouterEleveManuel,
+  // ou fichier du collège pas trié) : on ne peut pas compter sur l'ordre du
+  // tableau pour cette liste.
+  students = students.slice().sort((a,b)=>a.nomPrenom.localeCompare(b.nomPrenom, 'fr'));
   const presents = students.filter(s=>!seance.absents.includes(s.id)).length;
   const reasons = seance.absentReasons || {};
   const cfgCdb = STATE.carnetDeBordConfig;

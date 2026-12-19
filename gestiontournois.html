@@ -785,7 +785,7 @@ if(navigator.storage && navigator.storage.persisted){
 
 // Date (JJ/MM/AAAA) de la dernière mise à jour publiée sur GitHub, suivie du n° de mise à jour du jour (-1, -2...).
 // À incrémenter manuellement à chaque nouveau push GitHub le même jour, ou à remplacer par la nouvelle date sinon.
-const APP_BUILD = "18/12/2026-8";
+const APP_BUILD = "19/12/2026-1";
 
 /* ---------------------------------------------------------- CONFIG ---- */
 const SHEET_ID = '1UpkwkrQ7L6BdOGIg2T1OSAHybTdLNp7jutEHqjyNqj8';
@@ -3454,6 +3454,42 @@ function computeMultijoueursPoulePoints(seance, poule){
   });
   return totals;
 }
+// Nombre de victoires comptées (hors matchs exclus par l'équité, voir
+// computeMultijoueursExclusions) d'un élève dans une poule — 1er critère de
+// départage à égalité de points (voir computeMultijoueursPouleStanding).
+function computeMultijoueursPouleVictoires(seance, poule){
+  const victoires = {};
+  const exclusions = computeMultijoueursExclusions(seance, poule);
+  (seance.multijoueursMatches||[]).forEach(m=>{
+    if(m.pouleId !== poule.id || !m.winner) return;
+    const gagnants = m.winner === 'A' ? m.equipeA : m.equipeB;
+    gagnants.forEach(id=>{ if(!exclusions.has(m.id+'::'+id)) victoires[id] = (victoires[id]||0) + 1; });
+  });
+  return victoires;
+}
+// Confrontation directe entre deux élèves d'une poule multijoueurs (2e
+// critère de départage, après le nombre de victoires) : s'ils se sont
+// affrontés (équipes opposées) dans au moins un match de cette poule, renvoie
+// l'id de celui qui a gagné le plus de leurs matchs l'un contre l'autre,
+// sinon null (jamais opposés, ou autant de victoires de part et d'autre —
+// le tri retombe alors sur l'ordre alphabétique).
+function confrontationDirecteMultijoueurs(seance, poule, idA, idB){
+  let victoiresA = 0, victoiresB = 0;
+  (seance.multijoueursMatches||[]).forEach(m=>{
+    if(m.pouleId !== poule.id || !m.winner) return;
+    const aDansA = m.equipeA.includes(idA), aDansB = m.equipeB.includes(idA);
+    const bDansA = m.equipeA.includes(idB), bDansB = m.equipeB.includes(idB);
+    if(!((aDansA && bDansB) || (aDansB && bDansA))) return;
+    const equipeDeA = aDansA ? 'A' : 'B';
+    if(m.winner === equipeDeA) victoiresA++; else victoiresB++;
+  });
+  if(victoiresA === victoiresB) return null;
+  return victoiresA > victoiresB ? idA : idB;
+}
+function nomPourTriMultijoueurs(id){
+  const s = STATE.allStudents.find(s=>s.id===id);
+  return s ? s.nomPrenom : id;
+}
 // Comme computeMultijoueursPoulePoints mais toutes poules confondues de la
 // séance — utilisé pour le classement combiné de la séance et pour le cumul
 // inter-séances (cd.multijoueursPoints, voir recomputeCumulativeTotals).
@@ -3493,11 +3529,22 @@ function computeSeanceMultijoueursPointsParEleveSansReportes(seance){
   return totals;
 }
 // Classement (ordre décroissant de points) des membres ACTIFS (non absents)
-// d'une poule multijoueurs — même principe que computePouleStanding.
+// d'une poule multijoueurs — même principe que computePouleStanding. En cas
+// d'égalité de points, départage dans l'ordre : nombre de victoires (voir
+// computeMultijoueursPouleVictoires), puis confrontation directe (voir
+// confrontationDirecteMultijoueurs), puis ordre alphabétique en dernier
+// recours (pour un classement toujours entièrement déterministe).
 function computeMultijoueursPouleStanding(seance, poule){
   const totals = computeMultijoueursPoulePoints(seance, poule);
+  const victoires = computeMultijoueursPouleVictoires(seance, poule);
   const actifs = poule.members.filter(id=>!seance.absents.includes(id));
-  return actifs.slice().sort((a,b)=> (totals[b]||0) - (totals[a]||0));
+  return actifs.slice().sort((a,b)=>{
+    if((totals[b]||0) !== (totals[a]||0)) return (totals[b]||0) - (totals[a]||0);
+    if((victoires[b]||0) !== (victoires[a]||0)) return (victoires[b]||0) - (victoires[a]||0);
+    const vainqueur = confrontationDirecteMultijoueurs(seance, poule, a, b);
+    if(vainqueur) return vainqueur === a ? -1 : 1;
+    return nomPourTriMultijoueurs(a).localeCompare(nomPourTriMultijoueurs(b), 'fr');
+  });
 }
 // Classement combiné de la séance, toutes poules confondues : hiérarchie des
 // poules d'abord (poule 1 meilleure que poule 2...), points marqués dans la
@@ -3507,17 +3554,26 @@ function computeMultijoueursPouleStanding(seance, poule){
 // Les absents/dispensés ne sont pas classés (ils n'ont pas joué) mais sont
 // quand même renvoyés, à la suite, avec rang/points à null et leur motif
 // dans `absence` — notés plutôt que simplement omis.
+// À points égaux (toujours entre membres d'une même poule), départage dans
+// l'ordre : nombre de victoires, confrontation directe, puis alphabétique —
+// voir computeMultijoueursPouleStanding pour le détail des règles.
 function computeClassementSeanceMultijoueurs(activite, seance){
   const pouleIndexParEleve = {};
   seance.multijoueursPoules.forEach((p,pi)=>{ p.members.forEach(id=>{ pouleIndexParEleve[id]=pi; }); });
   const totalParEleve = computeSeanceMultijoueursPointsParEleve(seance);
+  const victoiresParPoule = seance.multijoueursPoules.map(p=>computeMultijoueursPouleVictoires(seance, p));
   const tousLesMembres = seance.multijoueursPoules.flatMap(p=>p.members);
   const presents = tousLesMembres.filter(id=>!seance.absents.includes(id));
   const absents = tousLesMembres.filter(id=>seance.absents.includes(id));
   const classes = presents.slice().sort((a,b)=>{
     const pa = pouleIndexParEleve[a], pb = pouleIndexParEleve[b];
     if(pa !== pb) return pa - pb;
-    return (totalParEleve[b]||0) - (totalParEleve[a]||0);
+    if((totalParEleve[b]||0) !== (totalParEleve[a]||0)) return (totalParEleve[b]||0) - (totalParEleve[a]||0);
+    const victoires = victoiresParPoule[pa];
+    if((victoires[b]||0) !== (victoires[a]||0)) return (victoires[b]||0) - (victoires[a]||0);
+    const vainqueur = confrontationDirecteMultijoueurs(seance, seance.multijoueursPoules[pa], a, b);
+    if(vainqueur) return vainqueur === a ? -1 : 1;
+    return nomPourTriMultijoueurs(a).localeCompare(nomPourTriMultijoueurs(b), 'fr');
   }).map((id,i)=>({
     id,
     rang: i+1,
